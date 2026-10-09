@@ -1,0 +1,5 @@
+# Skrypty i konfiguracja trafiaja do kontenerow linuksowych,
+# wiec musza miec linuksowe konce linii takze na Windowsie.
+*.sh    text eol=lf
+*.conf  text eol=lf
+Dockerfile text eol=lf
