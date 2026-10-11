@@ -1,40 +1,32 @@
-import os
+from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-from flask import Flask, jsonify, render_template
-from sqlalchemy import create_engine, text
-
-
-def _database_url() -> str:
-    """Buduje adres bazy ze zmiennych srodowiskowych (nic nie jest wpisane w kodzie)."""
-    return (
-        "postgresql+psycopg://"
-        f"{os.environ['APP_DB_USER']}:{os.environ['APP_DB_PASSWORD']}"
-        f"@{os.environ.get('DB_HOST', 'db')}:{os.environ.get('DB_PORT', '5432')}"
-        f"/{os.environ['POSTGRES_DB']}"
-    )
+from . import config
+from .extensions import csrf, db, login_manager, migrate
 
 
-def create_app() -> Flask:
+def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__)
-    app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
+    app.config.from_mapping(test_config if test_config is not None else config.from_environment())
 
-    # pool_pre_ping: SQLAlchemy sprawdza polaczenie przed uzyciem,
-    # wiec restart bazy nie wywraca aplikacji.
-    engine = create_engine(_database_url(), pool_pre_ping=True)
+    # Aplikacja stoi za Nginx: ufamy naglowkom X-Forwarded-* z jednego proxy.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
-    @app.get("/")
-    def index():
-        return render_template("index.html")
+    db.init_app(app)
+    migrate.init_app(app, db)
+    csrf.init_app(app)
+    login_manager.init_app(app)
 
-    @app.get("/health")
-    def health():
-        try:
-            with engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-        except Exception:
-            # Szczegoly bledu trafiaja do logow, a nie do odpowiedzi HTTP.
-            app.logger.exception("Brak polaczenia z baza danych")
-            return jsonify(status="error", database="unavailable"), 503
-        return jsonify(status="ok", database="connected")
+    from . import auth, main, models  # noqa: F401  (models rejestruje tabele)
+    from .errors import register_error_handlers
+    from .forms import LogoutForm
+
+    app.register_blueprint(main.bp)
+    app.register_blueprint(auth.bp)
+    register_error_handlers(app)
+
+    @app.context_processor
+    def inject_logout_form():
+        return {"logout_form": LogoutForm()}
 
     return app

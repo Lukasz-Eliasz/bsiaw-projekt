@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Panel{% endblock %}
+{% block content %}
+    <h1>Panel użytkownika</h1>
+    <p>Ta strona jest widoczna tylko po zalogowaniu.</p>
+    <dl>
+        <dt>Adres e-mail</dt>
+        <dd>{{ current_user.email }}</dd>
+        <dt>Konto utworzone</dt>
+        <dd>{{ current_user.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</dd>
+    </dl>
+{% endblock %}

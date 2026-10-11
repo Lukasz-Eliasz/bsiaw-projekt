@@ -20,18 +20,37 @@ services:
       - backend
     # Brak sekcji "ports": baza jest dostepna tylko dla aplikacji.
 
+  # Jednorazowo przy starcie: tworzy i aktualizuje tabele z konta administratora.
+  # Konto aplikacji celowo nie ma prawa zmieniac struktury bazy.
+  migrate:
+    build: .
+    command: ["flask", "db", "upgrade"]
+    restart: "no"
+    environment:
+      SECRET_KEY: ${SECRET_KEY}
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: db
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+
   app:
     build: .
     restart: unless-stopped
     environment:
       SECRET_KEY: ${SECRET_KEY}
-      POSTGRES_DB: ${POSTGRES_DB}
-      APP_DB_USER: ${APP_DB_USER}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${APP_DB_USER}
+      DB_PASSWORD: ${APP_DB_PASSWORD}
       DB_HOST: db
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - backend
       - frontend
