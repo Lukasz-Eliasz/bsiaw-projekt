@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}BSiAW{% endblock %} - projekt</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header>
+        <a class="brand" href="{{ url_for('main.index') }}">BSiAW - projekt</a>
+        <nav>
+            {% if current_user.is_authenticated %}
+                <a href="{{ url_for('main.dashboard') }}">Panel</a>
+                <form method="post" action="{{ url_for('auth.logout') }}">
+                    {{ logout_form.hidden_tag() }}
+                    <button type="submit" class="link">Wyloguj się</button>
+                </form>
+            {% else %}
+                <a href="{{ url_for('auth.login') }}">Logowanie</a>
+                <a href="{{ url_for('auth.register') }}">Rejestracja</a>
+            {% endif %}
+        </nav>
+    </header>
+    <main>
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+            <p class="flash {{ category }}" role="status">{{ message }}</p>
+        {% endfor %}
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

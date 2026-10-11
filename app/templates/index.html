@@ -1,12 +1,10 @@
-<!doctype html>
-<html lang="pl">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>BSiAW - projekt</title>
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}Strona główna{% endblock %}
+{% block content %}
     <h1>BSiAW - projekt</h1>
-    <p>Szkielet aplikacji dziala. Stan polaczenia z baza: <a href="/health">/health</a></p>
-</body>
-</html>
+    {% if current_user.is_authenticated %}
+        <p>Jesteś zalogowany jako {{ current_user.email }}. Przejdź do <a href="{{ url_for('main.dashboard') }}">panelu</a>.</p>
+    {% else %}
+        <p><a href="{{ url_for('auth.login') }}">Zaloguj się</a> albo <a href="{{ url_for('auth.register') }}">załóż konto</a>.</p>
+    {% endif %}
+{% endblock %}

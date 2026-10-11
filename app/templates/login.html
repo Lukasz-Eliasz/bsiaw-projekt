@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_field.html" import field %}
+{% block title %}Logowanie{% endblock %}
+{% block content %}
+    <h1>Logowanie</h1>
+    <form method="post" novalidate>
+        {{ form.hidden_tag() }}
+        {{ field(form.email, autocomplete="email") }}
+        {{ field(form.password, autocomplete="current-password") }}
+        {{ form.submit() }}
+    </form>
+    <p>Nie masz konta? <a href="{{ url_for('auth.register') }}">Zarejestruj się</a>.</p>
+{% endblock %}
