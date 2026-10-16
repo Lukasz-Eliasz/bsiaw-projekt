@@ -7,12 +7,12 @@ z rejestracją, logowaniem i stroną dostępną tylko dla zalogowanych użytkown
 
 | Warstwa | Technologia |
 |---|---|
-| Aplikacja | Python 3.13, Flask (renderowanie po stronie serwera, szablony Jinja2) |
+| Aplikacja | Python 3.13, Flask |
 | Baza danych | PostgreSQL 17 |
-| ORM i migracje | SQLAlchemy, Alembic (Flask-Migrate) |
+| ORM i migracje | SQLAlchemy, Alembic |
 | Uwierzytelnianie | Flask-Login, hasła hashowane Argon2id |
-| Formularze | Flask-WTF (walidacja po stronie serwera, tokeny CSRF) |
-| Serwer | Gunicorn za Nginx (reverse proxy) |
+| Formularze | Flask-WTF |
+| Serwer | Gunicorn za Nginx |
 | Uruchamianie | Docker Compose |
 
 ## Uruchomienie lokalne
@@ -56,21 +56,6 @@ Tabele w bazie tworzą się same przy starcie (kontener `migrate`).
 | `/dashboard` | Panel użytkownika, tylko po zalogowaniu |
 | `/logout` | Wylogowanie (tylko metodą POST) |
 | `/health` | Stan połączenia z bazą |
-
-## Przydatne polecenia
-
-```bash
-docker compose ps                 # stan kontenerów
-docker compose logs -f app        # logi aplikacji
-docker compose down               # zatrzymanie (dane bazy zostają)
-docker compose down -v            # zatrzymanie i usunięcie danych bazy
-```
-
-## Zmiany w strukturze bazy
-
-Struktura bazy jest opisana migracjami w katalogu `migrations/versions/`.
-Każda zmiana modeli w `app/models.py` wymaga nowej migracji w tym katalogu;
-kontener `migrate` stosuje brakujące migracje przy każdym `docker compose up`.
 
 ## Struktura projektu
 
