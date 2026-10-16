@@ -17,7 +17,7 @@ z rejestracją, logowaniem i stroną dostępną tylko dla zalogowanych użytkown
 
 ## Uruchomienie lokalne
 
-Wymagany jest Docker z Docker Compose (na Windowsie i macOS: Docker Desktop).
+Wymagany jest Docker z Docker Compose.
 
 1. Sklonuj repozytorium i wejdź do katalogu projektu:
 
@@ -44,7 +44,7 @@ Wymagany jest Docker z Docker Compose (na Windowsie i macOS: Docker Desktop).
 
 4. Otwórz http://localhost w przeglądarce.
 
-Tabele w bazie tworzą się same przy starcie (kontener `migrate`).
+Tabele w bazie tworzą się same przy starcie.
 
 ## Strony
 
@@ -54,7 +54,7 @@ Tabele w bazie tworzą się same przy starcie (kontener `migrate`).
 | `/register` | Rejestracja (e-mail i hasło) |
 | `/login` | Logowanie |
 | `/dashboard` | Panel użytkownika, tylko po zalogowaniu |
-| `/logout` | Wylogowanie (tylko metodą POST) |
+| `/logout` | Wylogowanie |
 | `/health` | Stan połączenia z bazą |
 
 ## Struktura projektu
@@ -81,7 +81,7 @@ nginx/            konfiguracja reverse proxy
 - Hasła są przechowywane wyłącznie jako hashe Argon2id z losową solą.
 - Sesja opiera się na ciasteczku z atrybutami `HttpOnly`, `Secure` i `SameSite=Lax`,
   ważnym 30 minut. Po zalogowaniu tworzona jest nowa sesja.
-- Wszystkie zapytania do bazy przechodzą przez ORM (zapytania parametryzowane).
+- Wszystkie zapytania do bazy przechodzą przez ORM.
 - Każdy formularz, także wylogowanie, jest chroniony tokenem CSRF.
 - Aplikacja łączy się z bazą jako konto z prawami tylko do odczytu i zapisu danych.
   Strukturę bazy zmienia wyłącznie kontener `migrate` z konta administratora.
