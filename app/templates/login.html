@@ -9,5 +9,6 @@
         {{ field(form.password, autocomplete="current-password") }}
         {{ form.submit() }}
     </form>
+    <p><a href="{{ url_for('auth.forgot_password') }}">Nie pamiętasz hasła?</a></p>
     <p>Nie masz konta? <a href="{{ url_for('auth.register') }}">Zarejestruj się</a>.</p>
 {% endblock %}

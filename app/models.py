@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from flask_login import UserMixin
-from sqlalchemy import DateTime, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .extensions import db, login_manager
@@ -18,10 +18,51 @@ class User(UserMixin, db.Model):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
+    # Zwiekszany przy zmianie hasla: wszystkie wczesniejsze sesje przestaja byc wazne.
+    session_version: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+
+    # Weryfikacja dwuetapowa kodem wysylanym e-mailem.
+    two_factor_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    # Aktualny kod jest przechowywany tylko jako HMAC-SHA256, nigdy otwartym tekstem.
+    two_factor_code_hash: Mapped[str | None] = mapped_column(String(64))
+    two_factor_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    two_factor_code_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    two_factor_failed_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+
+    def get_id(self) -> str:
+        # Identyfikator w ciasteczku sesji zawiera wersje sesji.
+        return f"{self.id}:{self.session_version}"
+
+
+class PasswordResetToken(db.Model):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # W bazie jest tylko skrot SHA-256 tokenu; sam token zna wylacznie odbiorca linku.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
 
 @login_manager.user_loader
-def load_user(user_id: str) -> User | None:
+def load_user(session_id: str) -> User | None:
     try:
-        return db.session.get(User, int(user_id))
+        user_id, version = (int(part) for part in session_id.split(":"))
     except ValueError:
         return None
+    user = db.session.get(User, user_id)
+    if user is None or user.session_version != version:
+        return None
+    return user

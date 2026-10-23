@@ -31,4 +31,13 @@ def from_environment() -> dict:
         "SESSION_COOKIE_SAMESITE": "Lax",  # nie jest wysylane w zadaniach POST z obcych stron
         "SESSION_COOKIE_SECURE": _env_flag("SESSION_COOKIE_SECURE", True),  # tylko przez HTTPS
         "PERMANENT_SESSION_LIFETIME": timedelta(minutes=30),
+        # Adres strony uzywany w linkach do resetu hasla. Nie budujemy go z naglowka Host,
+        # bo atakujacy moglby go podmienic i przechwycic token (password reset poisoning).
+        "APP_BASE_URL": os.environ.get("APP_BASE_URL", "http://localhost:8080").rstrip("/"),
+        # Wysylka e-maili. Puste SMTP_HOST: wiadomosci trafiaja do logow serwera.
+        "SMTP_HOST": os.environ.get("SMTP_HOST", ""),
+        "SMTP_PORT": int(os.environ.get("SMTP_PORT") or "587"),
+        "SMTP_USER": os.environ.get("SMTP_USER", ""),
+        "SMTP_PASSWORD": os.environ.get("SMTP_PASSWORD", ""),
+        "MAIL_FROM": os.environ.get("MAIL_FROM") or os.environ.get("SMTP_USER", ""),
     }
