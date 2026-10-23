@@ -1,7 +1,8 @@
 # bsiaw-projekt
 
 Projekt z przedmiotu „Bezpieczeństwo serwerów i aplikacji Web": aplikacja webowa
-z rejestracją, logowaniem i stroną dostępną tylko dla zalogowanych użytkowników.
+z rejestracją, logowaniem, resetem hasła, weryfikacją dwuetapową i stroną dostępną
+tylko dla zalogowanych użytkowników.
 
 ## Technologie
 
@@ -11,9 +12,11 @@ z rejestracją, logowaniem i stroną dostępną tylko dla zalogowanych użytkown
 | Baza danych | PostgreSQL 17 |
 | ORM i migracje | SQLAlchemy, Alembic |
 | Uwierzytelnianie | Flask-Login, hasła hashowane Argon2id |
+| Weryfikacja dwuetapowa | Jednorazowy kod wysyłany e-mailem |
 | Formularze | Flask-WTF |
 | Serwer | Gunicorn za Nginx |
 | Uruchamianie | Docker Compose |
+| Testy | pytest |
 
 ## Uruchomienie lokalne
 
@@ -55,7 +58,52 @@ Tabele w bazie tworzą się same przy starcie.
 | `/login` | Logowanie |
 | `/dashboard` | Panel użytkownika, tylko po zalogowaniu |
 | `/logout` | Wylogowanie |
+| `/login/2fa` | Drugi krok logowania: kod z e-maila |
+| `/forgot-password` | Prośba o link do zmiany hasła |
+| `/reset-password/<token>` | Ustawienie nowego hasła |
+| `/account/2fa/setup` | Włączenie weryfikacji dwuetapowej |
+| `/account/2fa/disable` | Wyłączenie weryfikacji dwuetapowej |
 | `/health` | Stan połączenia z bazą |
+
+## Wiadomości e-mail
+
+Aplikacja wysyła e-mailem kody weryfikacyjne i linki do zmiany hasła.
+Domyślnie, gdy w `.env` nie ma ustawień SMTP, wiadomości trafiają do logów
+aplikacji, gdzie można je odczytać poleceniem:
+
+```bash
+docker compose logs app | grep "E-MAIL"
+```
+
+Żeby wysyłać prawdziwe e-maile, uzupełnij w `.env` zmienne `SMTP_HOST`, `SMTP_PORT`,
+`SMTP_USER`, `SMTP_PASSWORD` i `MAIL_FROM`, a potem uruchom `docker compose up -d`.
+Połączenie z serwerem pocztowym jest szyfrowane przez STARTTLS.
+
+## Reset hasła
+
+Na stronie logowania kliknij „Nie pamiętasz hasła?" i podaj adres e-mail konta.
+Link do zmiany hasła jest jednorazowy i ważny 15 minut. Adres strony w linku
+pochodzi ze zmiennej `APP_BASE_URL` w pliku `.env`.
+
+## Weryfikacja dwuetapowa
+
+Po zalogowaniu w panelu użytkownika kliknij „Włącz", a potem „Wyślij kod"
+i wpisz kod z e-maila. Od tej chwili logowanie wymaga hasła i 6-cyfrowego kodu
+wysyłanego przy każdym logowaniu na adres konta.
+
+## Testy
+
+Testy korzystają z bazy SQLite w pamięci, więc nie wymagają Dockera ani PostgreSQL.
+W terminalu PyCharma, w katalogu projektu:
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements-dev.txt
+pytest
+```
+
+Na Linuksie i macOS środowisko aktywuje się poleceniem `source .venv/bin/activate`.
 
 ## Struktura projektu
 
@@ -63,15 +111,20 @@ Tabele w bazie tworzą się same przy starcie.
 app/
   __init__.py     tworzenie aplikacji i podłączanie rozszerzeń
   config.py       konfiguracja ze zmiennych środowiskowych
-  models.py       model użytkownika (ORM)
+  models.py       modele użytkownika i tokenu resetu hasła
   forms.py        formularze i walidacja
-  auth.py         rejestracja, logowanie, wylogowanie
+  auth.py         rejestracja, logowanie, wylogowanie, reset hasła
+  account.py      włączanie i wyłączanie weryfikacji dwuetapowej
+  email_code.py   kody weryfikacyjne wysyłane e-mailem
+  password_reset.py  tokeny resetu hasła
+  mail.py         wysyłka e-maili przez SMTP albo do logów serwera
   main.py         strona główna, panel, /health
   security.py     hashowanie haseł
   errors.py       strony błędów
   templates/      szablony HTML
   static/         arkusz stylów
 migrations/       migracje bazy danych
+tests/            testy automatyczne
 db/init/          skrypt tworzący konto bazy dla aplikacji
 nginx/            konfiguracja reverse proxy
 ```
@@ -85,6 +138,17 @@ nginx/            konfiguracja reverse proxy
 - Każdy formularz, także wylogowanie, jest chroniony tokenem CSRF.
 - Aplikacja łączy się z bazą jako konto z prawami tylko do odczytu i zapisu danych.
   Strukturę bazy zmienia wyłącznie kontener `migrate` z konta administratora.
-- Komunikat przy błędnym logowaniu nie zdradza, czy konto istnieje.
+- Komunikat przy błędnym logowaniu i przy prośbie o reset hasła nie zdradza,
+  czy konto istnieje.
+- Token resetu hasła ma 256 bitów losowości, jest jednorazowy, ważny 15 minut,
+  a w bazie przechowywany jest tylko jego skrót SHA-256. Nowy token unieważnia poprzednie.
+- Link do resetu jest budowany z adresu w konfiguracji, a nie z nagłówka `Host`,
+  co chroni przed przechwyceniem tokenu przez podmieniony nagłówek.
+- Zmiana hasła wylogowuje użytkownika ze wszystkich urządzeń.
+- Kod weryfikacji dwuetapowej jest losowy, jednorazowy i ważny 10 minut.
+  W bazie przechowywany jest tylko jego skrót HMAC-SHA256, nowy kod unieważnia
+  poprzedni, a po 5 błędnych próbach kod przestaje działać.
+- Nowy kod można wysłać najwcześniej po minucie od poprzedniego.
+- Włączenie weryfikacji dwuetapowej wymaga kodu z e-maila, a wyłączenie hasła.
 - Baza i aplikacja nie mają wystawionych portów; na zewnątrz dostępny jest tylko Nginx.
 - Szczegóły błędów trafiają do logów serwera, a użytkownik widzi ogólny komunikat.

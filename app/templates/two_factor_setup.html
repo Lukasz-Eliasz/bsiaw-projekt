@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_field.html" import field %}
+{% block title %}Włącz weryfikację dwuetapową{% endblock %}
+{% block content %}
+    <h1>Włącz weryfikację dwuetapową</h1>
+    <p>Po włączeniu przy każdym logowaniu oprócz hasła trzeba będzie podać
+       6-cyfrowy kod wysłany na adres {{ current_user.email }}.</p>
+    {% if code_active %}
+        <form method="post" novalidate>
+            {{ form.hidden_tag() }}
+            {{ field(form.code, autocomplete="one-time-code", inputmode="numeric", autofocus=true) }}
+            {{ form.submit(value="Włącz") }}
+        </form>
+        <form method="post" action="{{ url_for('account.two_factor_send') }}" class="secondary">
+            {{ send_form.hidden_tag() }}
+            <p>Nie dostałeś kodu? {{ send_form.submit(value="Wyślij nowy kod", class="link-dark") }}</p>
+        </form>
+    {% else %}
+        <p>Najpierw potwierdź, że masz dostęp do tej skrzynki.</p>
+        <form method="post" action="{{ url_for('account.two_factor_send') }}">
+            {{ send_form.hidden_tag() }}
+            {{ send_form.submit(value="Wyślij kod") }}
+        </form>
+    {% endif %}
+{% endblock %}

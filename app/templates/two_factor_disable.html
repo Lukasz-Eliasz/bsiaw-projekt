@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "_field.html" import field %}
+{% block title %}Wyłącz weryfikację dwuetapową{% endblock %}
+{% block content %}
+    <h1>Wyłącz weryfikację dwuetapową</h1>
+    <p>Potwierdź operację swoim hasłem.</p>
+    <form method="post" novalidate>
+        {{ form.hidden_tag() }}
+        {{ field(form.password, autocomplete="current-password") }}
+        {{ form.submit() }}
+    </form>
+{% endblock %}

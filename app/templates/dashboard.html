@@ -8,5 +8,11 @@
         <dd>{{ current_user.email }}</dd>
         <dt>Konto utworzone</dt>
         <dd>{{ current_user.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</dd>
+        <dt>Weryfikacja dwuetapowa</dt>
+        {% if current_user.two_factor_enabled %}
+            <dd>Włączona. <a href="{{ url_for('account.two_factor_disable') }}">Wyłącz</a></dd>
+        {% else %}
+            <dd>Wyłączona. <a href="{{ url_for('account.two_factor_setup') }}">Włącz</a></dd>
+        {% endif %}
     </dl>
 {% endblock %}

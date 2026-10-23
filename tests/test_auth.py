@@ -1,0 +1,114 @@
+from .conftest import PASSWORD, _build, csrf_token, first_user, login, make_config, register
+
+
+# --- Rejestracja ---------------------------------------------------------
+
+def test_rejestracja_tworzy_konto(app, client):
+    response = register(client, email="  Jan@Example.com ")
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/login")
+    user = first_user(app)
+    assert user.email == "jan@example.com"
+
+
+def test_haslo_zapisane_jako_hash_argon2id(app, client):
+    register(client)
+    user = first_user(app)
+    assert user.password_hash.startswith("$argon2id$")
+    assert PASSWORD not in user.password_hash
+
+
+def test_walidacja_po_stronie_serwera(app, client):
+    response = register(client, email="zly-adres", password="krotkie", confirm="inne")
+    assert response.status_code == 400
+    assert "To nie wygląda na poprawny adres e-mail." in response.text
+    assert "Hasło musi mieć od 12 do 128 znaków." in response.text
+    assert "Hasła nie są takie same." in response.text
+    assert first_user(app) is None
+
+
+def test_zbyt_dlugie_haslo_odrzucone(client):
+    response = register(client, password="a" * 129)
+    assert response.status_code == 400
+
+
+def test_nie_mozna_zalozyc_dwoch_kont_na_ten_sam_adres(client):
+    register(client)
+    response = register(client, email="JAN@example.com")
+    assert response.status_code == 400
+    assert "Konto z tym adresem e-mail już istnieje." in response.text
+
+
+# --- Logowanie i wylogowanie ---------------------------------------------
+
+def test_logowanie_i_dostep_do_panelu(client):
+    register(client)
+    response = login(client)
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/dashboard"
+    assert "jan@example.com" in client.get("/dashboard").text
+
+
+def test_panel_wymaga_zalogowania(client):
+    response = client.get("/dashboard")
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
+
+
+def test_ten_sam_komunikat_dla_zlego_hasla_i_nieistniejacego_konta(client):
+    register(client)
+    wrong_password = login(client, password="zle-haslo-zle-haslo")
+    no_account = login(client, email="nikt@example.com")
+    assert wrong_password.status_code == no_account.status_code == 401
+    message = "Nieprawidłowy adres e-mail lub hasło."
+    assert message in wrong_password.text and message in no_account.text
+
+
+def test_przekierowanie_tylko_w_obrebie_strony(client):
+    register(client)
+    response = login(client, next_url="https://zla-strona.example/")
+    assert response.headers["Location"] == "/dashboard"
+
+
+def test_wylogowanie(client):
+    register(client)
+    login(client)
+    assert client.get("/logout").status_code == 405   # tylko POST
+    assert client.post("/logout").status_code == 302
+    assert client.get("/dashboard").status_code == 302
+
+
+# --- Sesja i CSRF --------------------------------------------------------
+
+def test_atrybuty_ciasteczka_sesji():
+    for app in _build(make_config(SESSION_COOKIE_SECURE=True)):
+        client = app.test_client()
+        register(client)
+        cookie = login(client).headers["Set-Cookie"]
+        assert "HttpOnly" in cookie
+        assert "Secure" in cookie
+        assert "SameSite=Lax" in cookie
+
+
+def test_formularz_bez_tokenu_csrf_odrzucony(csrf_app):
+    client = csrf_app.test_client()
+    response = register(client)
+    assert response.status_code == 400
+    assert "Formularz wygasł" in response.text
+    assert first_user(csrf_app) is None
+
+
+def test_formularz_z_tokenem_csrf_przyjety(csrf_app):
+    client = csrf_app.test_client()
+    token = csrf_token(client.get("/register").text)
+    response = client.post(
+        "/register",
+        data={"csrf_token": token, "email": "jan@example.com", "password": PASSWORD, "confirm": PASSWORD},
+    )
+    assert response.status_code == 302
+
+
+def test_strona_bledu_404(client):
+    response = client.get("/nie-ma-takiej-strony")
+    assert response.status_code == 404
+    assert "Nie znaleziono strony" in response.text
