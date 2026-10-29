@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Edytuj przepis{% endblock %}
+{% block content %}
+    <h1>Edycja przepisu</h1>
+    <form method="post" action="{{ url_for('forum.edit_recipe', recipe_id=recipe.id) }}" novalidate>
+        {{ form.hidden_tag() }}
+        <div>
+            {{ form.category.label }}<br>
+            {{ form.category() }}
+            {% for error in form.category.errors %}
+                <p class="error">{{ error }}</p>
+            {% endfor %}
+        </div>
+        <div>
+            {{ form.title.label }}<br>
+            {{ form.title(size=60) }}
+            {% for error in form.title.errors %}
+                <p class="error">{{ error }}</p>
+            {% endfor %}
+        </div>
+        <div>
+            {{ form.content.label }}<br>
+            {{ form.content(rows=6, cols=60) }}
+            {% for error in form.content.errors %}
+                <p class="error">{{ error }}</p>
+            {% endfor %}
+        </div>
+        <p>{{ form.submit() }}</p>
+    </form>
+    <p><a href="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}">Anuluj</a></p>
+{% endblock %}

@@ -1,0 +1,270 @@
+from datetime import datetime, timezone
+
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+from sqlalchemy import select
+
+from .extensions import db
+from .forms import RECIPE_CATEGORIES, CommentForm, DeleteActionForm, RecipeForm
+from .models import Recipe, RecipeComment
+
+bp = Blueprint("forum", __name__, url_prefix="/forum")
+
+VALID_CATEGORY_NAMES = {name for name, _ in RECIPE_CATEGORIES}
+
+
+def _now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _is_rate_limited(user_id: int) -> bool:
+    """Sprawdza w bazie, czy uzytkownik przekroczyl limit publikacji w oknie czasowym."""
+    max_posts = current_app.config.get("FORUM_RATE_LIMIT_MAX", 5)
+    window_seconds = current_app.config.get("FORUM_RATE_LIMIT_WINDOW", 60)
+    now = _now_utc()
+
+    recent_recipes = (
+        db.session.execute(
+            select(Recipe.created_at)
+            .where(Recipe.user_id == user_id)
+            .order_by(Recipe.id.desc())
+            .limit(max_posts)
+        )
+        .scalars()
+        .all()
+    )
+    recent_comments = (
+        db.session.execute(
+            select(RecipeComment.created_at)
+            .where(RecipeComment.user_id == user_id)
+            .order_by(RecipeComment.id.desc())
+            .limit(max_posts)
+        )
+        .scalars()
+        .all()
+    )
+
+    timestamps = [_ensure_utc(ts) for ts in (*recent_recipes, *recent_comments) if ts is not None]
+    recent_count = sum(1 for ts in timestamps if (now - ts).total_seconds() < window_seconds)
+    return recent_count >= max_posts
+
+
+@bp.route("/", methods=["GET", "POST"])
+@login_required
+def recipe_list():
+    form = RecipeForm()
+    selected_category = request.args.get("category", "").strip()
+
+    if form.validate_on_submit():
+        if _is_rate_limited(current_user.id):
+            flash(
+                "Zbyt wiele wpisów w krótkim czasie. Odczekaj chwilę przed dodaniem kolejnego przepisu.",
+                "error",
+            )
+            recipes = _fetch_recipes(selected_category)
+            return (
+                render_template(
+                    "forum_list.html",
+                    recipes=recipes,
+                    form=form,
+                    categories=RECIPE_CATEGORIES,
+                    selected_category=selected_category,
+                ),
+                429,
+            )
+
+        recipe = Recipe(
+            user_id=current_user.id,
+            category=form.category.data,
+            title=form.title.data,
+            content=form.content.data,
+            created_at=_now_utc(),
+        )
+        db.session.add(recipe)
+        db.session.commit()
+        flash("Przepis został opublikowany.", "success")
+        return redirect(url_for("forum.recipe_detail", recipe_id=recipe.id))
+
+    recipes = _fetch_recipes(selected_category)
+    status_code = 400 if request.method == "POST" else 200
+    return (
+        render_template(
+            "forum_list.html",
+            recipes=recipes,
+            form=form,
+            categories=RECIPE_CATEGORIES,
+            selected_category=selected_category,
+        ),
+        status_code,
+    )
+
+
+def _fetch_recipes(selected_category: str) -> list[Recipe]:
+    stmt = select(Recipe).order_by(Recipe.created_at.desc(), Recipe.id.desc())
+    if selected_category in VALID_CATEGORY_NAMES:
+        stmt = stmt.where(Recipe.category == selected_category)
+    return list(db.session.execute(stmt).scalars().all())
+
+
+@bp.route("/<int:recipe_id>", methods=["GET", "POST"])
+@login_required
+def recipe_detail(recipe_id: int):
+    recipe = db.session.get(Recipe, recipe_id)
+    if recipe is None:
+        abort(404)
+
+    form = CommentForm()
+    delete_form = DeleteActionForm()
+
+    if form.validate_on_submit():
+        if _is_rate_limited(current_user.id):
+            flash(
+                "Zbyt wiele komentarzy w krótkim czasie. Odczekaj chwilę przed wysłaniem kolejnego.",
+                "error",
+            )
+            comments = _fetch_comments(recipe.id)
+            return (
+                render_template(
+                    "forum_detail.html",
+                    recipe=recipe,
+                    comments=comments,
+                    form=form,
+                    delete_form=delete_form,
+                ),
+                429,
+            )
+
+        parent_id = None
+        if form.parent_id.data:
+            parent_comment = db.session.get(RecipeComment, int(form.parent_id.data))
+            # Blokujemy podpinanie komentarzy pod inny przepis oraz wielopoziomowe zagniezdzenia
+            if (
+                parent_comment is None
+                or parent_comment.recipe_id != recipe.id
+                or parent_comment.parent_id is not None
+            ):
+                abort(400)
+            parent_id = parent_comment.id
+
+        comment = RecipeComment(
+            recipe_id=recipe.id,
+            user_id=current_user.id,
+            parent_id=parent_id,
+            content=form.content.data,
+            created_at=_now_utc(),
+        )
+        db.session.add(comment)
+        db.session.commit()
+        flash("Komentarz został dodany.", "success")
+        return redirect(url_for("forum.recipe_detail", recipe_id=recipe.id))
+
+    comments = _fetch_comments(recipe.id)
+    status_code = 400 if request.method == "POST" else 200
+    return (
+        render_template(
+            "forum_detail.html",
+            recipe=recipe,
+            comments=comments,
+            form=form,
+            delete_form=delete_form,
+        ),
+        status_code,
+    )
+
+
+def _fetch_comments(recipe_id: int) -> list[RecipeComment]:
+    stmt = (
+        select(RecipeComment)
+        .where(RecipeComment.recipe_id == recipe_id)
+        .order_by(RecipeComment.created_at.asc(), RecipeComment.id.asc())
+    )
+    return list(db.session.execute(stmt).scalars().all())
+
+
+@bp.route("/<int:recipe_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_recipe(recipe_id: int):
+    recipe = db.session.get(Recipe, recipe_id)
+    if recipe is None:
+        abort(404)
+    if recipe.user_id != current_user.id:
+        abort(403)
+
+    form = RecipeForm(obj=recipe)
+    if form.validate_on_submit():
+        recipe.category = form.category.data
+        recipe.title = form.title.data
+        recipe.content = form.content.data
+        recipe.updated_at = _now_utc()
+        db.session.commit()
+        flash("Przepis został zaktualizowany.", "success")
+        return redirect(url_for("forum.recipe_detail", recipe_id=recipe.id))
+
+    status_code = 400 if request.method == "POST" else 200
+    return render_template("forum_edit_recipe.html", form=form, recipe=recipe), status_code
+
+
+@bp.post("/<int:recipe_id>/delete")
+@login_required
+def delete_recipe(recipe_id: int):
+    recipe = db.session.get(Recipe, recipe_id)
+    if recipe is None:
+        abort(404)
+    if recipe.user_id != current_user.id:
+        abort(403)
+
+    form = DeleteActionForm()
+    if not form.validate_on_submit():
+        abort(400)
+
+    db.session.delete(recipe)
+    db.session.commit()
+    flash("Przepis został usunięty.", "info")
+    return redirect(url_for("forum.recipe_list"))
+
+
+@bp.route("/comments/<int:comment_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_comment(comment_id: int):
+    comment = db.session.get(RecipeComment, comment_id)
+    if comment is None:
+        abort(404)
+    if comment.user_id != current_user.id:
+        abort(403)
+
+    form = CommentForm(obj=comment)
+    if form.validate_on_submit():
+        comment.content = form.content.data
+        comment.updated_at = _now_utc()
+        db.session.commit()
+        flash("Komentarz został zaktualizowany.", "success")
+        return redirect(url_for("forum.recipe_detail", recipe_id=comment.recipe_id))
+
+    status_code = 400 if request.method == "POST" else 200
+    return render_template("forum_edit_comment.html", form=form, comment=comment), status_code
+
+
+@bp.post("/comments/<int:comment_id>/delete")
+@login_required
+def delete_comment(comment_id: int):
+    comment = db.session.get(RecipeComment, comment_id)
+    if comment is None:
+        abort(404)
+    if comment.user_id != current_user.id:
+        abort(403)
+
+    form = DeleteActionForm()
+    if not form.validate_on_submit():
+        abort(400)
+
+    recipe_id = comment.recipe_id
+    db.session.delete(comment)
+    db.session.commit()
+    flash("Komentarz został usunięty.", "info")
+    return redirect(url_for("forum.recipe_detail", recipe_id=recipe_id))
