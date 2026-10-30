@@ -1,15 +1,67 @@
+import html
+import re
+
+import bleach
 from flask_wtf import FlaskForm
-from wtforms import EmailField, PasswordField, StringField, SubmitField
-from wtforms.validators import DataRequired, Email, EqualTo, Length, Regexp
+from wtforms import (
+    EmailField,
+    HiddenField,
+    PasswordField,
+    SelectField,
+    StringField,
+    SubmitField,
+    TextAreaField,
+)
+from wtforms.validators import DataRequired, Email, EqualTo, Length, Optional, Regexp
 
 # FlaskForm dodaje do kazdego formularza token CSRF i sprawdza go po stronie serwera.
 
 PASSWORD_MIN = 12
-PASSWORD_MAX = 128   # gorny limit chroni przed hashowaniem bardzo dlugich danych
+PASSWORD_MAX = 128  # gorny limit chroni przed hashowaniem bardzo dlugich danych
+
+RECIPE_TITLE_MIN = 5
+RECIPE_TITLE_MAX = 120
+RECIPE_CONTENT_MIN = 20
+RECIPE_CONTENT_MAX = 5000
+COMMENT_CONTENT_MIN = 3
+COMMENT_CONTENT_MAX = 1000
+MAX_SANITIZE_BUFFER = 10000  # chroni serwer przed przetwarzaniem ogromnych tekstow
+
+RECIPE_CATEGORIES = [
+    ("Śniadania", "Śniadania"),
+    ("Obiady", "Obiady"),
+    ("Zupy", "Zupy"),
+    ("Desery i wypieki", "Desery i wypieki"),
+    ("Przekąski i kolacje", "Przekąski i kolacje"),
+]
+
+_SCRIPT_STYLE_RE = re.compile(
+    r"<(script|style)\b[^>]*>.*?</\1>", flags=re.IGNORECASE | re.DOTALL
+)
 
 
 def _strip(value):
     return value.strip() if isinstance(value, str) else value
+
+
+def sanitize_text(value):
+    """Usuwa zlosliwe skrypty oraz wszystkie znaczniki HTML przy pomocy biblioteki bleach."""
+    if not isinstance(value, str):
+        return value
+    # Ograniczenie bufora przed uruchomieniem regexu i parsera HTML (ochrona przed ReDoS/DoS)
+    if len(value) > MAX_SANITIZE_BUFFER:
+        value = value[:MAX_SANITIZE_BUFFER]
+    without_scripts = _SCRIPT_STYLE_RE.sub("", value)
+    cleaned = bleach.clean(without_scripts, tags=[], attributes={}, strip=True)
+    # Przywracamy bezpieczne znaki interpunkcyjne, ale trwale usuwamy nawiasy katowe < i >
+    cleaned = (
+        cleaned.replace("&amp;", "&")
+        .replace("&quot;", '"')
+        .replace("&#x27;", "'")
+        .replace("&lt;", "")
+        .replace("&gt;", "")
+    )
+    return html.unescape(cleaned).replace("<", "").replace(">", "").strip()
 
 
 class RegisterForm(FlaskForm):
@@ -124,3 +176,65 @@ class DisableTwoFactorForm(FlaskForm):
         "Hasło", validators=[DataRequired(message="Podaj hasło."), Length(max=PASSWORD_MAX)]
     )
     submit = SubmitField("Wyłącz weryfikację dwuetapową")
+
+
+class RecipeForm(FlaskForm):
+    category = SelectField(
+        "Kategoria",
+        choices=RECIPE_CATEGORIES,
+        validators=[DataRequired(message="Wybierz kategorię przepisu.")],
+    )
+    title = StringField(
+        "Tytuł przepisu",
+        validators=[
+            DataRequired(message="Podaj tytuł przepisu."),
+            Length(
+                min=RECIPE_TITLE_MIN,
+                max=RECIPE_TITLE_MAX,
+                message=f"Tytuł musi mieć od {RECIPE_TITLE_MIN} do {RECIPE_TITLE_MAX} znaków.",
+            ),
+            Regexp(
+                r"^[\w\sąćęłńóśźżĄĆĘŁŃÓŚŹŻ.,!?:;()\"'-]+$",
+                message="Tytuł zawiera niedozwolone znaki specjalne.",
+            ),
+        ],
+        filters=[sanitize_text],
+    )
+    content = TextAreaField(
+        "Składniki i sposób przygotowania",
+        validators=[
+            DataRequired(message="Podaj treść przepisu."),
+            Length(
+                min=RECIPE_CONTENT_MIN,
+                max=RECIPE_CONTENT_MAX,
+                message=f"Przepis musi mieć od {RECIPE_CONTENT_MIN} do {RECIPE_CONTENT_MAX} znaków.",
+            ),
+        ],
+        filters=[sanitize_text],
+    )
+    submit = SubmitField("Zapisz przepis")
+
+
+class CommentForm(FlaskForm):
+    parent_id = HiddenField(
+        validators=[Optional(), Regexp(r"^\d*$", message="Nieprawidłowy identyfikator.")]
+    )
+    content = TextAreaField(
+        "Treść komentarza",
+        validators=[
+            DataRequired(message="Komentarz nie może być pusty."),
+            Length(
+                min=COMMENT_CONTENT_MIN,
+                max=COMMENT_CONTENT_MAX,
+                message=f"Komentarz musi mieć od {COMMENT_CONTENT_MIN} do {COMMENT_CONTENT_MAX} znaków.",
+            ),
+        ],
+        filters=[sanitize_text],
+    )
+    submit = SubmitField("Dodaj komentarz")
+
+
+class DeleteActionForm(FlaskForm):
+    """Formularz usuwania zabezpieczony tokenem CSRF."""
+
+    submit = SubmitField("Usuń")

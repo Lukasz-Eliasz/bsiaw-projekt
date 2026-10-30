@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Edytuj komentarz{% endblock %}
+{% block content %}
+    <h1>Edycja komentarza</h1>
+    <form method="post" action="{{ url_for('forum.edit_comment', comment_id=comment.id) }}" novalidate>
+        {{ form.hidden_tag() }}
+        <div>
+            {{ form.content.label }}<br>
+            {{ form.content(rows=4, cols=60) }}
+            {% for error in form.content.errors %}
+                <p class="error">{{ error }}</p>
+            {% endfor %}
+        </div>
+        <p>{{ form.submit() }}</p>
+    </form>
+    <p><a href="{{ url_for('forum.recipe_detail', recipe_id=comment.recipe_id) }}">Anuluj</a></p>
+{% endblock %}

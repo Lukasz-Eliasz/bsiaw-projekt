@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Forum kucharskie{% endblock %}
+{% block content %}
+    <h1>Forum kucharskie</h1>
+    <p>Dziel się sprawdzonymi przepisami kulinarnymi i komentuj wypieki oraz dania innych użytkowników.</p>
+
+    <section>
+        <h2>Filtruj według kategorii</h2>
+        <p>
+            <a href="{{ url_for('forum.recipe_list') }}">Wszystkie</a>
+            {% for cat_value, cat_label in categories %}
+                | <a href="{{ url_for('forum.recipe_list', category=cat_value) }}">{{ cat_label }}</a>
+            {% endfor %}
+        </p>
+    </section>
+
+    <hr>
+
+    <section>
+        <h2>Dodaj nowy przepis</h2>
+        <form method="post" action="{{ url_for('forum.recipe_list') }}" novalidate>
+            {{ form.hidden_tag() }}
+            <div>
+                {{ form.category.label }}<br>
+                {{ form.category() }}
+                {% for error in form.category.errors %}
+                    <p class="error">{{ error }}</p>
+                {% endfor %}
+            </div>
+            <div>
+                {{ form.title.label }}<br>
+                {{ form.title(size=60) }}
+                {% for error in form.title.errors %}
+                    <p class="error">{{ error }}</p>
+                {% endfor %}
+            </div>
+            <div>
+                {{ form.content.label }}<br>
+                {{ form.content(rows=6, cols=60) }}
+                {% for error in form.content.errors %}
+                    <p class="error">{{ error }}</p>
+                {% endfor %}
+            </div>
+            <p>{{ form.submit() }}</p>
+        </form>
+    </section>
+
+    <hr>
+
+    <section>
+        <h2>Opublikowane przepisy {% if selected_category %}({{ selected_category }}){% endif %}</h2>
+        {% for recipe in recipes %}
+            <article>
+                <h3>
+                    <a href="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}">{{ recipe.title }}</a>
+                </h3>
+                <p>
+                    <small>
+                        Kategoria: <strong>{{ recipe.category }}</strong> |
+                        Autor: <strong>{{ recipe.author.email }}</strong> |
+                        Data: {{ recipe.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
+                    </small>
+                </p>
+                <p>{{ recipe.content[:200] }}{% if recipe.content|length > 200 %}...{% endif %}</p>
+            </article>
+            <hr>
+        {% else %}
+            <p>Brak przepisów w tej kategorii. Dodaj pierwszy przepis powyżej!</p>
+        {% endfor %}
+    </section>
+{% endblock %}

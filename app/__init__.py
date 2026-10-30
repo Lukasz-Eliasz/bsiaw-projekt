@@ -9,6 +9,9 @@ from .extensions import csrf, db, login_manager, migrate
 
 def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__)
+    app.config.setdefault("MAX_CONTENT_LENGTH", 64 * 1024)  # Limit rozmiaru zadania: 64 KB
+    app.config.setdefault("FORUM_RATE_LIMIT_MAX", 5)  # Maks. 5 wpisow w oknie czasowym
+    app.config.setdefault("FORUM_RATE_LIMIT_WINDOW", 60)  # Okno czasowe: 60 sekund
     app.config.from_mapping(test_config if test_config is not None else config.from_environment())
 
     # Aplikacja stoi za Nginx: ufamy naglowkom X-Forwarded-* z jednego proxy.
@@ -21,13 +24,14 @@ def create_app(test_config: dict | None = None) -> Flask:
     csrf.init_app(app)
     login_manager.init_app(app)
 
-    from . import account, auth, main, models  # noqa: F401  (models rejestruje tabele)
+    from . import account, auth, forum, main, models  # noqa: F401  (models rejestruje tabele)
     from .errors import register_error_handlers
     from .forms import LogoutForm
 
     app.register_blueprint(main.bp)
     app.register_blueprint(auth.bp)
     app.register_blueprint(account.bp)
+    app.register_blueprint(forum.bp)
     register_error_handlers(app)
 
     @app.context_processor

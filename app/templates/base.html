@@ -11,6 +11,7 @@
         <a class="brand" href="{{ url_for('main.index') }}">BSiAW - projekt</a>
         <nav>
             {% if current_user.is_authenticated %}
+                <a href="{{ url_for('forum.recipe_list') }}">Forum kucharskie</a>
                 <a href="{{ url_for('main.dashboard') }}">Panel</a>
                 <form method="post" action="{{ url_for('auth.logout') }}">
                     {{ logout_form.hidden_tag() }}
