@@ -1,114 +1,95 @@
 {% extends "base.html" %}
+{% from "_field.html" import field %}
 {% block title %}{{ recipe.title }}{% endblock %}
-{% block content %}
-    <p><a href="{{ url_for('forum.recipe_list') }}">&larr; Powrót do listy przepisów</a></p>
+{% block main_class %}forum-page recipe-page{% endblock %}
 
-    <article>
+{% macro comment_body(c, label) %}
+    <div class="comment-head">
+        <span class="comment-avatar" aria-hidden="true">{{ c.author.email[0]|upper }}</span>
+        <span class="comment-author">{{ c.author.email }}</span>
+        <time class="comment-date" datetime="{{ c.created_at.isoformat() }}">{{ c.created_at.strftime("%d.%m.%Y, %H:%M") }}</time>
+        {% if c.updated_at %}<span class="comment-date">(edytowano)</span>{% endif %}
+    </div>
+    <p class="comment-text">{{ c.content }}</p>
+    {% if c.user_id == current_user.id %}
+        <div class="inline-actions">
+            <a href="{{ url_for('forum.edit_comment', comment_id=c.id) }}">Edytuj {{ label }}</a>
+            <form method="post" action="{{ url_for('forum.delete_comment', comment_id=c.id) }}" novalidate>
+                {{ delete_form.hidden_tag() }}
+                <button type="submit" class="link link-danger">Usuń {{ label }}</button>
+            </form>
+        </div>
+    {% endif %}
+{% endmacro %}
+
+{% block content %}
+    <p class="back-link"><a href="{{ url_for('forum.recipe_list') }}">&larr; Wszystkie przepisy</a></p>
+
+    <article class="recipe-full">
+        <span class="pill">{{ recipe.category }}</span>
         <h1>{{ recipe.title }}</h1>
-        <p>
-            <small>
-                Kategoria: <strong>{{ recipe.category }}</strong> |
-                Autor: <strong>{{ recipe.author.email }}</strong> |
-                Utworzono: {{ recipe.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
-                {% if recipe.updated_at %}
-                    (edytowano: {{ recipe.updated_at.strftime("%Y-%m-%d %H:%M") }} UTC)
-                {% endif %}
-            </small>
+        <p class="recipe-byline">
+            <span class="comment-avatar" aria-hidden="true">{{ recipe.author.email[0]|upper }}</span>
+            <span>
+                <strong>{{ recipe.author.email }}</strong><br>
+                <time datetime="{{ recipe.created_at.isoformat() }}">{{ recipe.created_at.strftime("%d.%m.%Y, %H:%M") }} UTC</time>
+                {% if recipe.updated_at %}· edytowano {{ recipe.updated_at.strftime("%d.%m.%Y, %H:%M") }} UTC{% endif %}
+            </span>
         </p>
-        <p>{{ recipe.content }}</p>
+        <div class="recipe-content">{{ recipe.content }}</div>
 
         {% if recipe.user_id == current_user.id %}
-            <p>
-                <a href="{{ url_for('forum.edit_recipe', recipe_id=recipe.id) }}">Edytuj przepis</a>
-            </p>
-            <form method="post" action="{{ url_for('forum.delete_recipe', recipe_id=recipe.id) }}" novalidate>
-                {{ delete_form.hidden_tag() }}
-                <button type="submit" class="link">Usuń przepis</button>
-            </form>
+            <div class="owner-actions">
+                <a class="btn btn-secondary btn-small" href="{{ url_for('forum.edit_recipe', recipe_id=recipe.id) }}">Edytuj przepis</a>
+                <form method="post" action="{{ url_for('forum.delete_recipe', recipe_id=recipe.id) }}" novalidate>
+                    {{ delete_form.hidden_tag() }}
+                    <button type="submit" class="btn btn-danger btn-small">Usuń przepis</button>
+                </form>
+            </div>
         {% endif %}
     </article>
 
-    <hr>
+    {% set top_level = comments|rejectattr("parent_id")|list %}
+    <section class="comments" aria-labelledby="comments-heading">
+        <div class="section-head">
+            <h2 id="comments-heading">Komentarze</h2>
+            <span class="section-count">{{ comments|length }}</span>
+        </div>
 
-    <section>
-        <h2>Komentarze ({{ comments|length }})</h2>
-        {% for comment in comments %}
-            {% if not comment.parent_id %}
-                <article>
-                    <p>
-                        <small>
-                            Autor: <strong>{{ comment.author.email }}</strong> |
-                            Data: {{ comment.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
-                            {% if comment.updated_at %}
-                                (edytowano)
-                            {% endif %}
-                        </small>
-                    </p>
-                    <p>{{ comment.content }}</p>
+        {% for comment in top_level %}
+            <article class="comment">
+                {{ comment_body(comment, "komentarz") }}
 
-                    {% if comment.user_id == current_user.id %}
-                        <p>
-                            <a href="{{ url_for('forum.edit_comment', comment_id=comment.id) }}">Edytuj komentarz</a>
-                        </p>
-                        <form method="post" action="{{ url_for('forum.delete_comment', comment_id=comment.id) }}" novalidate>
-                            {{ delete_form.hidden_tag() }}
-                            <button type="submit" class="link">Usuń komentarz</button>
-                        </form>
-                    {% endif %}
+                {% set replies = comments|selectattr("parent_id", "equalto", comment.id)|list %}
+                {% if replies %}
+                    <div class="replies">
+                        {% for reply in replies %}
+                            <article class="comment comment-reply">
+                                {{ comment_body(reply, "odpowiedź") }}
+                            </article>
+                        {% endfor %}
+                    </div>
+                {% endif %}
 
-                    {% for reply in comments if reply.parent_id == comment.id %}
-                        <blockquote>
-                            <p>
-                                <small>
-                                    Odpowiedź od: <strong>{{ reply.author.email }}</strong> |
-                                    Data: {{ reply.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
-                                </small>
-                            </p>
-                            <p>{{ reply.content }}</p>
-                            {% if reply.user_id == current_user.id %}
-                                <p>
-                                    <a href="{{ url_for('forum.edit_comment', comment_id=reply.id) }}">Edytuj odpowiedź</a>
-                                </p>
-                                <form method="post" action="{{ url_for('forum.delete_comment', comment_id=reply.id) }}" novalidate>
-                                    {{ delete_form.hidden_tag() }}
-                                    <button type="submit" class="link">Usuń odpowiedź</button>
-                                </form>
-                            {% endif %}
-                        </blockquote>
-                    {% endfor %}
-
-                    <details>
-                        <summary>Odpowiedz na ten komentarz</summary>
-                        <form method="post" action="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}" novalidate>
-                            {{ form.csrf_token }}
-                            <input type="hidden" name="parent_id" value="{{ comment.id }}">
-                            <div>
-                                <label for="reply-{{ comment.id }}">Twoja odpowiedź</label><br>
-                                <textarea id="reply-{{ comment.id }}" name="content" rows="2" cols="50"></textarea>
-                            </div>
-                            <p><button type="submit">Wyślij odpowiedź</button></p>
-                        </form>
-                    </details>
-                </article>
-                <hr>
-            {% endif %}
+                <details class="reply-box">
+                    <summary>Odpowiedz</summary>
+                    <form method="post" action="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}" novalidate>
+                        {{ form.csrf_token }}
+                        <input type="hidden" name="parent_id" value="{{ comment.id }}">
+                        <label class="visually-hidden" for="reply-{{ comment.id }}">Twoja odpowiedź</label>
+                        <textarea id="reply-{{ comment.id }}" name="content" rows="2" placeholder="Twoja odpowiedź"></textarea>
+                        <button type="submit" class="btn btn-primary btn-small">Wyślij odpowiedź</button>
+                    </form>
+                </details>
+            </article>
         {% else %}
-            <p>Brak komentarzy. Podziel się swoją opinią jako pierwszy!</p>
+            <p class="comments-empty">Nikt jeszcze nie skomentował tego przepisu. Twój komentarz może być pierwszy.</p>
         {% endfor %}
-    </section>
 
-    <section>
-        <h2>Dodaj nowy komentarz</h2>
-        <form method="post" action="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}" novalidate>
+        <form class="comment-form" method="post" action="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}" novalidate>
             {{ form.hidden_tag() }}
-            <div>
-                {{ form.content.label }}<br>
-                {{ form.content(rows=4, cols=60) }}
-                {% for error in form.content.errors %}
-                    <p class="error">{{ error }}</p>
-                {% endfor %}
-            </div>
-            <p>{{ form.submit() }}</p>
+            {{ field(form.content, rows=4, placeholder="Jak wyszło? Co warto zmienić w przepisie?") }}
+            {{ form.submit(class="btn-submit") }}
         </form>
     </section>
 {% endblock %}

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .extensions import db
 from .forms import RECIPE_CATEGORIES, CommentForm, DeleteActionForm, RecipeForm
@@ -67,17 +67,7 @@ def recipe_list():
                 "Zbyt wiele wpisów w krótkim czasie. Odczekaj chwilę przed dodaniem kolejnego przepisu.",
                 "error",
             )
-            recipes = _fetch_recipes(selected_category)
-            return (
-                render_template(
-                    "forum_list.html",
-                    recipes=recipes,
-                    form=form,
-                    categories=RECIPE_CATEGORIES,
-                    selected_category=selected_category,
-                ),
-                429,
-            )
+            return _render_list(form, selected_category, 429)
 
         recipe = Recipe(
             user_id=current_user.id,
@@ -91,18 +81,35 @@ def recipe_list():
         flash("Przepis został opublikowany.", "success")
         return redirect(url_for("forum.recipe_detail", recipe_id=recipe.id))
 
-    recipes = _fetch_recipes(selected_category)
     status_code = 400 if request.method == "POST" else 200
+    return _render_list(form, selected_category, status_code)
+
+
+def _render_list(form: RecipeForm, selected_category: str, status_code: int):
+    recipes = _fetch_recipes(selected_category)
     return (
         render_template(
             "forum_list.html",
             recipes=recipes,
+            comment_counts=_comment_counts([recipe.id for recipe in recipes]),
             form=form,
             categories=RECIPE_CATEGORIES,
             selected_category=selected_category,
         ),
         status_code,
     )
+
+
+def _comment_counts(recipe_ids: list[int]) -> dict[int, int]:
+    """Liczba komentarzy pod kazdym przepisem z listy, jednym zapytaniem GROUP BY."""
+    if not recipe_ids:
+        return {}
+    rows = db.session.execute(
+        select(RecipeComment.recipe_id, func.count())
+        .where(RecipeComment.recipe_id.in_(recipe_ids))
+        .group_by(RecipeComment.recipe_id)
+    ).all()
+    return {recipe_id: count for recipe_id, count in rows}
 
 
 def _fetch_recipes(selected_category: str) -> list[Recipe]:
