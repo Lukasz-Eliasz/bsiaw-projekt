@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_time.html" import when %}
+{% set noun = {"recipe": "przepis", "comment": "komentarz", "reply": "odpowiedź"}[kind] %}
+{% block title %}Usuń {{ noun }}{% endblock %}
+{% block main_class %}card-page card-page-wide{% endblock %}
+{% block content %}
+    <div class="confirm">
+        <span class="confirm-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/>
+            </svg>
+        </span>
+        <h1>Usunąć {{ "ten" if kind != "reply" else "tę" }} {{ noun }}?</h1>
+
+        <div class="confirm-preview">
+            {% if kind == "recipe" %}
+                <span class="pill pill-small">{{ recipe.category }}</span>
+                <p class="confirm-title">{{ recipe.title }}</p>
+                <p class="confirm-meta">Dodano {{ when(recipe.created_at) }}</p>
+            {% else %}
+                <p class="confirm-quote">„{{ comment.content|truncate(200, killwords=True, end='…') }}”</p>
+                <p class="confirm-meta">Dodano {{ when(comment.created_at) }}</p>
+            {% endif %}
+        </div>
+
+        <p class="confirm-warning">
+            Tej operacji nie da się cofnąć.
+            {% if kind == "recipe" and related_count %}
+                Razem z przepisem zostaną usunięte wszystkie komentarze pod nim ({{ related_count }}).
+            {% elif kind == "comment" and related_count %}
+                Razem z komentarzem zostaną usunięte odpowiedzi na niego ({{ related_count }}).
+            {% endif %}
+        </p>
+
+        <form class="form-actions" method="post" action="{{ action_url }}" novalidate>
+            {{ form.hidden_tag() }}
+            <button type="submit" class="btn btn-danger-solid">Tak, usuń {{ noun }}</button>
+            <a class="btn btn-secondary" href="{{ cancel_url }}">Anuluj</a>
+        </form>
+    </div>
+{% endblock %}

@@ -1,0 +1,4 @@
+{# Data wzgledna ("2 godziny temu"), pelna data po najechaniu kursorem. #}
+{% macro when(dt) -%}
+<time datetime="{{ dt.isoformat() }}" title="{{ dt|full_time }}">{{ dt|relative_time }}</time>
+{%- endmacro %}

@@ -217,7 +217,7 @@ def edit_recipe(recipe_id: int):
     return render_template("forum_edit_recipe.html", form=form, recipe=recipe), status_code
 
 
-@bp.post("/<int:recipe_id>/delete")
+@bp.route("/<int:recipe_id>/delete", methods=["GET", "POST"])
 @login_required
 def delete_recipe(recipe_id: int):
     recipe = db.session.get(Recipe, recipe_id)
@@ -227,6 +227,20 @@ def delete_recipe(recipe_id: int):
         abort(403)
 
     form = DeleteActionForm()
+    if request.method == "GET":
+        # GET tylko pokazuje strone potwierdzenia; usuniecie wymaga POST z tokenem CSRF.
+        comment_total = db.session.scalar(
+            select(func.count()).select_from(RecipeComment).where(RecipeComment.recipe_id == recipe.id)
+        )
+        return render_template(
+            "forum_confirm_delete.html",
+            form=form,
+            kind="recipe",
+            recipe=recipe,
+            related_count=comment_total,
+            action_url=url_for("forum.delete_recipe", recipe_id=recipe.id),
+            cancel_url=url_for("forum.recipe_detail", recipe_id=recipe.id),
+        )
     if not form.validate_on_submit():
         abort(400)
 
@@ -257,7 +271,7 @@ def edit_comment(comment_id: int):
     return render_template("forum_edit_comment.html", form=form, comment=comment), status_code
 
 
-@bp.post("/comments/<int:comment_id>/delete")
+@bp.route("/comments/<int:comment_id>/delete", methods=["GET", "POST"])
 @login_required
 def delete_comment(comment_id: int):
     comment = db.session.get(RecipeComment, comment_id)
@@ -267,6 +281,19 @@ def delete_comment(comment_id: int):
         abort(403)
 
     form = DeleteActionForm()
+    if request.method == "GET":
+        reply_total = db.session.scalar(
+            select(func.count()).select_from(RecipeComment).where(RecipeComment.parent_id == comment.id)
+        )
+        return render_template(
+            "forum_confirm_delete.html",
+            form=form,
+            kind="reply" if comment.parent_id else "comment",
+            comment=comment,
+            related_count=reply_total,
+            action_url=url_for("forum.delete_comment", comment_id=comment.id),
+            cancel_url=url_for("forum.recipe_detail", recipe_id=comment.recipe_id),
+        )
     if not form.validate_on_submit():
         abort(400)
 
