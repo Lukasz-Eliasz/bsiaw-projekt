@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_field.html" import field %}
+{% from "_time.html" import when %}
 {% block title %}{{ recipe.title }}{% endblock %}
 {% block main_class %}forum-page recipe-page{% endblock %}
 
@@ -7,17 +8,13 @@
     <div class="comment-head">
         <span class="comment-avatar" aria-hidden="true">{{ c.author.email[0]|upper }}</span>
         <span class="comment-author">{{ c.author.email }}</span>
-        <time class="comment-date" datetime="{{ c.created_at.isoformat() }}">{{ c.created_at.strftime("%d.%m.%Y, %H:%M") }}</time>
-        {% if c.updated_at %}<span class="comment-date">(edytowano)</span>{% endif %}
+        <span class="comment-date">{{ when(c.created_at) }}{% if c.updated_at %} · edytowano {{ when(c.updated_at) }}{% endif %}</span>
     </div>
     <p class="comment-text">{{ c.content }}</p>
     {% if c.user_id == current_user.id %}
         <div class="inline-actions">
             <a href="{{ url_for('forum.edit_comment', comment_id=c.id) }}">Edytuj {{ label }}</a>
-            <form method="post" action="{{ url_for('forum.delete_comment', comment_id=c.id) }}" novalidate>
-                {{ delete_form.hidden_tag() }}
-                <button type="submit" class="link link-danger">Usuń {{ label }}</button>
-            </form>
+            <a class="link-danger" href="{{ url_for('forum.delete_comment', comment_id=c.id) }}">Usuń {{ label }}</a>
         </div>
     {% endif %}
 {% endmacro %}
@@ -32,8 +29,7 @@
             <span class="comment-avatar" aria-hidden="true">{{ recipe.author.email[0]|upper }}</span>
             <span>
                 <strong>{{ recipe.author.email }}</strong><br>
-                <time datetime="{{ recipe.created_at.isoformat() }}">{{ recipe.created_at.strftime("%d.%m.%Y, %H:%M") }} UTC</time>
-                {% if recipe.updated_at %}· edytowano {{ recipe.updated_at.strftime("%d.%m.%Y, %H:%M") }} UTC{% endif %}
+                {{ when(recipe.created_at) }}{% if recipe.updated_at %} · edytowano {{ when(recipe.updated_at) }}{% endif %}
             </span>
         </p>
         <div class="recipe-content">{{ recipe.content }}</div>
@@ -41,10 +37,7 @@
         {% if recipe.user_id == current_user.id %}
             <div class="owner-actions">
                 <a class="btn btn-secondary btn-small" href="{{ url_for('forum.edit_recipe', recipe_id=recipe.id) }}">Edytuj przepis</a>
-                <form method="post" action="{{ url_for('forum.delete_recipe', recipe_id=recipe.id) }}" novalidate>
-                    {{ delete_form.hidden_tag() }}
-                    <button type="submit" class="btn btn-danger btn-small">Usuń przepis</button>
-                </form>
+                <a class="btn btn-danger btn-small" href="{{ url_for('forum.delete_recipe', recipe_id=recipe.id) }}">Usuń przepis</a>
             </div>
         {% endif %}
     </article>

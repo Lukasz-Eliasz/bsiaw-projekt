@@ -126,3 +126,38 @@ def test_rate_limiting_blocks_spam(client, app):
             },
         )
         assert r_blocked.status_code == 429
+
+def test_usuwanie_wymaga_potwierdzenia(client, app):
+    with app.app_context():
+        _create_and_login(client)
+        client.post(
+            "/forum/",
+            data={"category": "Zupy", "title": "Ramen tonkotsu", "content": "Bulion gotowany przez dwanaście godzin."},
+        )
+        recipe = db.session.query(Recipe).filter_by(title="Ramen tonkotsu").first()
+        client.post(f"/forum/{recipe.id}", data={"content": "Pierwszy komentarz"})
+
+        # GET pokazuje tylko strone potwierdzenia, niczego nie usuwa.
+        page = client.get(f"/forum/{recipe.id}/delete")
+        assert page.status_code == 200
+        assert "Usunąć ten przepis?" in page.text
+        assert "komentarze pod nim (1)" in page.text
+        assert db.session.get(Recipe, recipe.id) is not None
+
+        comment = db.session.query(RecipeComment).filter_by(recipe_id=recipe.id).first()
+        assert "Usunąć ten komentarz?" in client.get(f"/forum/comments/{comment.id}/delete").text
+        assert db.session.get(RecipeComment, comment.id) is not None
+
+
+def test_cudzego_przepisu_nie_mozna_usunac_ani_zobaczyc_potwierdzenia(client, app):
+    with app.app_context():
+        _create_and_login(client, email="autor@example.com")
+        client.post(
+            "/forum/",
+            data={"category": "Obiady", "title": "Curry z ciecierzycą", "content": "Ciecierzyca, mleko kokosowe i pasta curry."},
+        )
+        recipe_id = db.session.query(Recipe).filter_by(title="Curry z ciecierzycą").first().id
+        client.post("/logout")
+        _create_and_login(client, email="intruz@example.com")
+        assert client.get(f"/forum/{recipe_id}/delete").status_code == 403
+        assert client.post(f"/forum/{recipe_id}/delete").status_code == 403

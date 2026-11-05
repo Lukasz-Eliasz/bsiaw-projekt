@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_field.html" import field %}
+{% from "_time.html" import when %}
 {% block title %}Forum gastronomiczne{% endblock %}
 {% block main_class %}forum-page{% endblock %}
 {% block content %}
@@ -57,7 +58,7 @@
                         <footer class="recipe-meta">
                             <span class="meta-author">{{ recipe.author.email }}</span>
                             <span class="meta-sep" aria-hidden="true">·</span>
-                            <time datetime="{{ recipe.created_at.isoformat() }}">{{ recipe.created_at.strftime("%d.%m.%Y") }}</time>
+                            {{ when(recipe.created_at) }}
                             <span class="meta-comments" title="Komentarze">
                                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/></svg>
                                 {{ count }}<span class="visually-hidden"> komentarzy</span>

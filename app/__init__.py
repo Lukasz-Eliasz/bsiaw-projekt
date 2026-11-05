@@ -25,6 +25,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     login_manager.init_app(app)
 
     from . import account, auth, forum, main, models  # noqa: F401  (models rejestruje tabele)
+    from .dates import register_date_filters
     from .errors import register_error_handlers
     from .forms import LogoutForm
 
@@ -33,6 +34,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(account.bp)
     app.register_blueprint(forum.bp)
     register_error_handlers(app)
+    register_date_filters(app)
 
     @app.context_processor
     def inject_logout_form():

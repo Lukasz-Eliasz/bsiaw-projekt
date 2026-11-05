@@ -383,7 +383,19 @@ main.recipe-page { max-width: 820px; }
 .inline-actions form { margin: 0; }
 .inline-actions a, .inline-actions button { color: var(--text-muted); text-decoration: none; }
 .inline-actions a:hover, .inline-actions button:hover { color: var(--accent-dark); text-decoration: underline; }
-button.link-danger:hover { color: #b42318; text-decoration: underline; }
+.inline-actions a.link-danger:hover { color: #b42318; }
+
+.confirm { text-align: center; }
+.confirm h1 { margin: 12px 0 20px; font-size: 1.8rem; }
+.confirm-icon { display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: #fdf1f0; color: #b42318; }
+.confirm-preview { margin: 0 auto 18px; padding: 16px 18px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); text-align: left; }
+.confirm-title { margin: 8px 0 2px; font-family: var(--font-serif); font-size: 1.25rem; font-weight: 600; overflow-wrap: anywhere; }
+.confirm-quote { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }
+.confirm-meta { margin: 0; color: var(--text-muted); font-size: 0.85rem; }
+.confirm-warning { margin: 0 0 22px; color: var(--text-muted); }
+.confirm .form-actions { justify-content: center; }
+.btn-danger-solid { border: none; background: #b42318; color: #fff; }
+.btn-danger-solid:hover { background: #912018; }
 
 .replies { margin: 14px 0 0 42px; padding-left: 16px; border-left: 3px solid var(--accent-soft); }
 .comment-reply { margin: 0 0 10px; padding: 12px 0 0; background: none; border: none; border-radius: 0; }
