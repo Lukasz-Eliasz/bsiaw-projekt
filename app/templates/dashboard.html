@@ -1,20 +1,96 @@
 {% extends "base.html" %}
 {% block title %}Twoje konto{% endblock %}
+{% block main_class %}account-page{% endblock %}
 {% block content %}
-    <h1>Twoje konto</h1>
-    <p>Ta strona jest widoczna tylko po zalogowaniu.</p>
-    <dl>
-        <dt>Adres e-mail</dt>
-        <dd>{{ current_user.email }}</dd>
-        <dt>Konto utworzone</dt>
-        <dd>{{ current_user.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</dd>
-        <dt>Weryfikacja dwuetapowa</dt>
-        {% if current_user.two_factor_enabled %}
-            <dd>Włączona. <a href="{{ url_for('account.two_factor_disable') }}">Wyłącz</a></dd>
-        {% else %}
-            <dd>Wyłączona. <a href="{{ url_for('account.two_factor_setup') }}">Włącz</a></dd>
-        {% endif %}
-        <dt>Społeczność</dt>
-        <dd><a href="{{ url_for('forum.recipe_list') }}">Przejdź do Forum gastronomicznego (przepisy i komentarze)</a></dd>
-    </dl>
+    <header class="account-head">
+        <span class="avatar" aria-hidden="true">{{ current_user.email[0]|upper }}</span>
+        <div>
+            <h1>Twoje konto</h1>
+            <p>Na forum od {{ current_user.created_at.strftime("%d.%m.%Y") }}</p>
+        </div>
+    </header>
+
+    <div class="account-grid">
+        <section class="tile" aria-labelledby="tile-account">
+            <h2 id="tile-account">Dane konta</h2>
+            <dl class="details">
+                <div>
+                    <dt>Adres e-mail</dt>
+                    <dd>{{ current_user.email }}</dd>
+                </div>
+                <div>
+                    <dt>Konto utworzone</dt>
+                    <dd>{{ current_user.created_at.strftime("%d.%m.%Y, %H:%M") }} UTC</dd>
+                </div>
+            </dl>
+        </section>
+
+        <section class="tile" aria-labelledby="tile-security">
+            <h2 id="tile-security">Bezpieczeństwo</h2>
+            <div class="tile-row">
+                <span class="tile-label">Weryfikacja dwuetapowa</span>
+                {% if current_user.two_factor_enabled %}
+                    <span class="badge badge-on">Włączona</span>
+                {% else %}
+                    <span class="badge badge-off">Wyłączona</span>
+                {% endif %}
+            </div>
+            {% if current_user.two_factor_enabled %}
+                <p class="tile-text">Przy logowaniu oprócz hasła podajesz kod wysłany na Twój adres e-mail.</p>
+                <a class="btn btn-secondary btn-small" href="{{ url_for('account.two_factor_disable') }}">Wyłącz</a>
+            {% else %}
+                <p class="tile-text">Włącz, żeby przy logowaniu oprócz hasła podawać kod wysłany na Twój adres e-mail. Samo hasło nie wystarczy wtedy do przejęcia konta.</p>
+                <a class="btn btn-primary btn-small" href="{{ url_for('account.two_factor_setup') }}">Włącz</a>
+            {% endif %}
+        </section>
+
+        <section class="tile tile-wide" aria-labelledby="tile-activity">
+            <h2 id="tile-activity">Twoja aktywność</h2>
+            <div class="stats">
+                <div class="stat">
+                    <span class="stat-value">{{ recipe_count }}</span>
+                    <span class="stat-label">Przepisy</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-value">{{ comment_count }}</span>
+                    <span class="stat-label">Komentarze</span>
+                </div>
+            </div>
+
+            <div class="activity-cols">
+                <div>
+                    <h3>Ostatnie przepisy</h3>
+                    {% if latest_recipes %}
+                        <ul class="activity-list">
+                            {% for recipe in latest_recipes %}
+                                <li>
+                                    <a href="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}">{{ recipe.title }}</a>
+                                    <span class="activity-meta"><span class="pill pill-small">{{ recipe.category }}</span> {{ recipe.created_at.strftime("%d.%m.%Y") }}</span>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="tile-text">Nie masz jeszcze żadnego przepisu.</p>
+                        <a class="btn btn-secondary btn-small" href="{{ url_for('forum.recipe_list') }}">Dodaj pierwszy przepis</a>
+                    {% endif %}
+                </div>
+                <div>
+                    <h3>Ostatnie komentarze</h3>
+                    {% if latest_comments %}
+                        <ul class="activity-list">
+                            {% for comment, recipe_title in latest_comments %}
+                                <li>
+                                    <span class="activity-quote">„{{ comment.content|truncate(80, killwords=True, end='…') }}”</span>
+                                    <span class="activity-meta">pod przepisem <a href="{{ url_for('forum.recipe_detail', recipe_id=comment.recipe_id) }}">{{ recipe_title }}</a></span>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="tile-text">Nie masz jeszcze żadnych komentarzy.</p>
+                        <a class="btn btn-secondary btn-small" href="{{ url_for('forum.recipe_list') }}">Przeglądaj przepisy</a>
+                    {% endif %}
+                </div>
+            </div>
+        </section>
+    </div>
 {% endblock %}

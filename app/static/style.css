@@ -227,6 +227,69 @@ a.pill:hover { background: var(--accent); color: #fff; }
     .hero-art { min-height: 486px; max-width: 440px; width: 100%; margin: 24px auto 0; }
 }
 
+/* --- Strona konta ------------------------------------------------------- */
+main.account-page { max-width: 920px; margin: 0 auto; padding: 32px clamp(16px, 4vw, 40px) 48px; }
+main.account-page > .flash { margin: 0 0 20px; }
+.account-head { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+.account-head h1 { margin: 0; font-size: 2rem; }
+.account-head p { margin: 2px 0 0; color: var(--text-muted); }
+.avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--header);
+    color: var(--saffron);
+    font-family: var(--font-serif);
+    font-size: 1.6rem;
+    font-weight: 600;
+}
+.account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.tile {
+    padding: 22px 24px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+.tile-wide { grid-column: 1 / -1; }
+.tile h2 { margin: 0 0 16px; font-size: 1.25rem; }
+.tile h3 { margin: 0 0 10px; font-family: var(--font-sans); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.tile-text { margin: 0 0 16px; color: var(--text-muted); }
+.tile-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.tile-label { font-weight: 600; }
+
+.details { margin: 0; }
+.details div { padding: 10px 0; border-top: 1px solid var(--border); }
+.details div:first-child { padding-top: 0; border-top: none; }
+.details dt { margin: 0; color: var(--text-muted); font-size: 0.85rem; font-weight: 500; }
+.details dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+
+.badge { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 0.8rem; font-weight: 600; }
+.badge-on { background: var(--herb-soft); color: #245236; }
+.badge-off { background: #ecebe7; color: #4b5458; }
+
+.btn-small { padding: 7px 16px; font-size: 0.92rem; }
+
+.stats { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
+.stat { min-width: 140px; padding: 14px 18px; background: var(--bg); border-radius: var(--radius); }
+.stat-value { display: block; font-family: var(--font-serif); font-size: 2rem; font-weight: 600; line-height: 1.1; color: var(--accent-dark); }
+.stat-label { color: var(--text-muted); font-size: 0.9rem; }
+
+.activity-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.activity-list { margin: 0; padding: 0; list-style: none; }
+.activity-list li { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-top: 1px solid var(--border); }
+.activity-list li:first-child { border-top: none; padding-top: 0; }
+.activity-list a { font-weight: 600; overflow-wrap: anywhere; }
+.activity-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-muted); font-size: 0.85rem; }
+.activity-meta a { font-weight: 500; }
+.activity-quote { overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+    .account-grid, .activity-cols { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* --- Formularze i komunikaty (pozostale strony) -------------------------- */
 .field { margin-bottom: 16px; }
 .field label { display: block; margin-bottom: 4px; font-weight: 600; }

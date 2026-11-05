@@ -127,3 +127,17 @@ def test_po_zalogowaniu_wraca_pod_adres_z_next(client):
     register(client)
     response = login(client, next_url="/dashboard")
     assert response.headers["Location"] == "/dashboard"
+
+
+def test_konto_pokazuje_aktywnosc_uzytkownika(client):
+    register(client)
+    login(client)
+    page = client.get("/dashboard").text
+    assert "Nie masz jeszcze żadnego przepisu." in page
+    client.post(
+        "/forum/",
+        data={"category": "Obiady", "title": "Curry z ciecierzycą", "content": "Opis przepisu curry."},
+    )
+    page = client.get("/dashboard").text
+    assert "Curry z ciecierzycą" in page
+    assert '<span class="stat-value">1</span>' in page
