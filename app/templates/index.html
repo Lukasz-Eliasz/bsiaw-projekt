@@ -1,10 +1,86 @@
 {% extends "base.html" %}
 {% block title %}Strona główna{% endblock %}
+{% block main_class %}wide-page{% endblock %}
 {% block content %}
-    <h1>BSiAW - projekt</h1>
-    {% if current_user.is_authenticated %}
-        <p>Jesteś zalogowany jako {{ current_user.email }}. Przejdź do <a href="{{ url_for('main.dashboard') }}">panelu</a>.</p>
-    {% else %}
-        <p><a href="{{ url_for('auth.login') }}">Zaloguj się</a> albo <a href="{{ url_for('auth.register') }}">załóż konto</a>.</p>
-    {% endif %}
+    <section class="hero">
+        <div class="hero-text">
+            {% if current_user.is_authenticated %}
+                <p class="eyebrow">Witaj z powrotem</p>
+                <h1>Co dziś gotujemy?</h1>
+                <p class="lead">Jesteś zalogowany jako <strong>{{ current_user.email }}</strong>. Zajrzyj, jakie przepisy pojawiły się na forum, albo dodaj własny.</p>
+                <div class="actions">
+                    <a class="btn btn-primary" href="{{ url_for('forum.recipe_list') }}">Przejdź do przepisów</a>
+                    <a class="btn btn-secondary" href="{{ url_for('main.dashboard') }}">Twój panel</a>
+                </div>
+            {% else %}
+                <p class="eyebrow">Forum dla domowych kucharzy</p>
+                <h1>Gotuj, dziel się, komentuj.</h1>
+                <p class="lead">Publikuj sprawdzone przepisy, podpatruj, co gotują inni, i rozmawiaj o tym, co wyszło, a co trzeba jeszcze dopracować.</p>
+                <div class="actions">
+                    <a class="btn btn-primary" href="{{ url_for('auth.register') }}">Załóż konto</a>
+                    <a class="btn btn-secondary" href="{{ url_for('auth.login') }}">Zaloguj się</a>
+                </div>
+            {% endif %}
+            <ul class="category-list" aria-label="Kategorie przepisów">
+                {% for value, label in categories %}
+                    <li>
+                        {% if current_user.is_authenticated %}
+                            <a class="pill" href="{{ url_for('forum.recipe_list', category=value) }}">{{ label }}</a>
+                        {% else %}
+                            <span class="pill">{{ label }}</span>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <div class="hero-art" aria-hidden="true">
+            <div class="demo-card demo-card-back">
+                <span class="pill pill-small">Zupy</span>
+                <p class="demo-title">Żurek na zakwasie</p>
+            </div>
+            <div class="demo-card demo-card-front">
+                <span class="pill pill-small">Desery i wypieki</span>
+                <p class="demo-title">Szarlotka babci</p>
+                <p class="demo-meta">3 komentarze</p>
+                <ul class="demo-lines">
+                    <li>1 kg kwaśnych jabłek</li>
+                    <li>300 g mąki</li>
+                    <li>200 g zimnego masła</li>
+                </ul>
+            </div>
+            <div class="demo-comment">
+                <span class="demo-avatar">M</span>
+                <p>Upiekłam w sobotę, zniknęła w godzinę!</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="features" aria-label="Co oferuje forum">
+        <article class="feature">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/>
+                <path d="M5 17a3 3 0 0 1 3-3h11"/>
+                <path d="M9 8h6"/>
+            </svg>
+            <h2>Przepisy w kategoriach</h2>
+            <p>Od śniadań po wypieki. Filtruj według kategorii i szybko znajdź to, na co masz dziś ochotę.</p>
+        </article>
+        <article class="feature">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 5h16v10H9l-5 4z"/>
+                <path d="M8 9h8M8 12h5"/>
+            </svg>
+            <h2>Komentarze i odpowiedzi</h2>
+            <p>Dopytaj autora o szczegóły, podziel się swoją wersją albo odpowiedz innym w wątku.</p>
+        </article>
+        <article class="feature">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/>
+                <path d="M9 12l2 2 4-4"/>
+            </svg>
+            <h2>Bezpieczne konto</h2>
+            <p>Hasła hashowane algorytmem Argon2, ochrona przed CSRF i opcjonalna weryfikacja dwuetapowa kodem z e-maila.</p>
+        </article>
+    </section>
 {% endblock %}

@@ -3,13 +3,14 @@ from flask_login import login_required
 from sqlalchemy import text
 
 from .extensions import db
+from .forms import RECIPE_CATEGORIES
 
 bp = Blueprint("main", __name__)
 
 
 @bp.get("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", categories=RECIPE_CATEGORIES)
 
 
 @bp.get("/dashboard")
