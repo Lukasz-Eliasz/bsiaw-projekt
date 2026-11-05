@@ -90,7 +90,7 @@ def test_logowanie_z_kodem(app, client, codes):
     user_with_2fa(app, client, codes)
     login(client)
     response = client.post("/login/2fa", data={"code": codes[-1]})
-    assert response.headers["Location"] == "/dashboard"
+    assert response.headers["Location"] == "/forum/"
     assert client.get("/dashboard").status_code == 200
 
 
@@ -148,7 +148,7 @@ def test_nowy_kod_uniewaznia_poprzedni(app, client, codes):
     new = codes[-1]
     if new != old:   # oba kody sa losowe; zgodnosc jest malo prawdopodobna
         assert client.post("/login/2fa", data={"code": old}).status_code == 401
-    assert client.post("/login/2fa", data={"code": new}).headers["Location"] == "/dashboard"
+    assert client.post("/login/2fa", data={"code": new}).headers["Location"] == "/forum/"
 
 
 def test_limit_ponownej_wysylki(app, client, codes):

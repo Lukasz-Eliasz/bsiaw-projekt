@@ -45,7 +45,7 @@ def test_logowanie_i_dostep_do_panelu(client):
     register(client)
     response = login(client)
     assert response.status_code == 302
-    assert response.headers["Location"] == "/dashboard"
+    assert response.headers["Location"] == "/forum/"
     assert "jan@example.com" in client.get("/dashboard").text
 
 
@@ -67,7 +67,7 @@ def test_ten_sam_komunikat_dla_zlego_hasla_i_nieistniejacego_konta(client):
 def test_przekierowanie_tylko_w_obrebie_strony(client):
     register(client)
     response = login(client, next_url="https://zla-strona.example/")
-    assert response.headers["Location"] == "/dashboard"
+    assert response.headers["Location"] == "/forum/"
 
 
 def test_wylogowanie(client):
@@ -112,3 +112,18 @@ def test_strona_bledu_404(client):
     response = client.get("/nie-ma-takiej-strony")
     assert response.status_code == 404
     assert "Nie znaleziono strony" in response.text
+
+
+def test_zalogowany_na_stronie_logowania_trafia_na_forum(client):
+    register(client)
+    login(client)
+    for path in ("/login", "/register"):
+        response = client.get(path)
+        assert response.status_code == 302
+        assert response.headers["Location"] == "/forum/"
+
+
+def test_po_zalogowaniu_wraca_pod_adres_z_next(client):
+    register(client)
+    response = login(client, next_url="/dashboard")
+    assert response.headers["Location"] == "/dashboard"
