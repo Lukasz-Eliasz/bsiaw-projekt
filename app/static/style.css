@@ -265,6 +265,9 @@ main.account-page > .flash { margin: 0 0 20px; }
 .details div:first-child { padding-top: 0; border-top: none; }
 .details dt { margin: 0; color: var(--text-muted); font-size: 0.85rem; font-weight: 500; }
 .details dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.dt-note { margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: #ecebe7; font-size: 0.72rem; font-weight: 500; }
+.dd-with-action { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.dd-with-action a { font-size: 0.88rem; font-weight: 600; }
 
 .badge { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 0.8rem; font-weight: 600; }
 .badge-on { background: var(--herb-soft); color: #245236; }
@@ -442,6 +445,7 @@ button.btn { font: inherit; font-weight: 600; cursor: pointer; }
 button.btn.btn-small { font-size: 0.92rem; }
 button.btn-primary { border: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.field-hint { margin: 4px 0 0; color: var(--text-muted); font-size: 0.85rem; }
 .field-error, .error { margin: 4px 0 0; color: #b42318; font-size: 0.9em; }
 input[type=submit] {
     padding: 9px 18px;

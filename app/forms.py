@@ -12,7 +12,7 @@ from wtforms import (
     SubmitField,
     TextAreaField,
 )
-from wtforms.validators import DataRequired, Email, EqualTo, Length, Optional, Regexp
+from wtforms.validators import DataRequired, Email, EqualTo, Length, Optional, Regexp, ValidationError
 
 # FlaskForm dodaje do kazdego formularza token CSRF i sprawdza go po stronie serwera.
 
@@ -32,7 +32,8 @@ RECIPE_CATEGORIES = [
     ("Obiady", "Obiady"),
     ("Zupy", "Zupy"),
     ("Desery i wypieki", "Desery i wypieki"),
-    ("Przekąski i kolacje", "Przekąski i kolacje"),
+    ("Przekąski", "Przekąski"),
+    ("Kolacje", "Kolacje"),
 ]
 
 _SCRIPT_STYLE_RE = re.compile(
@@ -64,7 +65,47 @@ def sanitize_text(value):
     return html.unescape(cleaned).replace("<", "").replace(">", "").strip()
 
 
+USERNAME_MIN = 3
+USERNAME_MAX = 30
+# Tylko litery bez polskich znakow, cyfry oraz _ . - (na poczatku litera lub cyfra).
+# Ograniczony zestaw znakow utrudnia podszywanie sie pod innych znakami wygladajacymi
+# tak samo (np. cyrylickie "а" zamiast lacinskiego "a").
+USERNAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+# Nazwy, ktore mogly by sugerowac konto administracyjne.
+RESERVED_USERNAMES = {
+    "admin", "administrator", "administracja", "root", "moderator", "mod",
+    "support", "pomoc", "system", "bsiaw", "forum", "anonim",
+}
+
+
+def _not_reserved(form, field):
+    if field.data and field.data.lower() in RESERVED_USERNAMES:
+        raise ValidationError("Ta nazwa jest zarezerwowana. Wybierz inną.")
+
+
+def _username_field():
+    return StringField(
+        "Nazwa użytkownika",
+        description="Widoczna dla innych przy Twoich przepisach i komentarzach. Adres e-mail pozostaje prywatny.",
+        validators=[
+            DataRequired(message="Podaj nazwę użytkownika."),
+            Length(
+                min=USERNAME_MIN,
+                max=USERNAME_MAX,
+                message=f"Nazwa musi mieć od {USERNAME_MIN} do {USERNAME_MAX} znaków.",
+            ),
+            Regexp(
+                USERNAME_PATTERN,
+                message="Dozwolone są litery bez polskich znaków, cyfry oraz _ . - (na początku litera lub cyfra).",
+            ),
+            _not_reserved,
+        ],
+        filters=[_strip],
+    )
+
+
 class RegisterForm(FlaskForm):
+    username = _username_field()
     email = EmailField(
         "Adres e-mail",
         validators=[
@@ -93,6 +134,11 @@ class RegisterForm(FlaskForm):
         ],
     )
     submit = SubmitField("Zarejestruj się")
+
+
+class UsernameForm(FlaskForm):
+    username = _username_field()
+    submit = SubmitField("Zapisz nazwę")
 
 
 class LoginForm(FlaskForm):

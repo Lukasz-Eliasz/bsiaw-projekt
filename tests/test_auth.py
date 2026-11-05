@@ -34,7 +34,7 @@ def test_zbyt_dlugie_haslo_odrzucone(client):
 
 def test_nie_mozna_zalozyc_dwoch_kont_na_ten_sam_adres(client):
     register(client)
-    response = register(client, email="JAN@example.com")
+    response = register(client, email="JAN@example.com", username="inny-jan")
     assert response.status_code == 400
     assert "Konto z tym adresem e-mail już istnieje." in response.text
 
@@ -103,7 +103,7 @@ def test_formularz_z_tokenem_csrf_przyjety(csrf_app):
     token = csrf_token(client.get("/register").text)
     response = client.post(
         "/register",
-        data={"csrf_token": token, "email": "jan@example.com", "password": PASSWORD, "confirm": PASSWORD},
+        data={"csrf_token": token, "username": "jan", "email": "jan@example.com", "password": PASSWORD, "confirm": PASSWORD},
     )
     assert response.status_code == 302
 
@@ -141,3 +141,45 @@ def test_konto_pokazuje_aktywnosc_uzytkownika(client):
     page = client.get("/dashboard").text
     assert "Curry z ciecierzycą" in page
     assert '<span class="stat-value">1</span>' in page
+
+
+# --- Nazwa uzytkownika -----------------------------------------------------
+
+def test_rejestracja_wymaga_poprawnej_nazwy(app, client):
+    for bad, message in [
+        ("", "Podaj nazwę użytkownika."),
+        ("ab", "Nazwa musi mieć od 3 do 30 znaków."),
+        ("Łukasz", "Dozwolone są litery bez polskich znaków"),
+        ("_anna", "Dozwolone są litery bez polskich znaków"),
+        ("Admin", "Ta nazwa jest zarezerwowana."),
+    ]:
+        response = register(client, username=bad)
+        assert response.status_code == 400
+        assert message in response.text
+    assert first_user(app) is None
+
+
+def test_nazwa_unikalna_bez_wzgledu_na_wielkosc_liter(client):
+    register(client, username="Anna")
+    response = register(client, email="druga@example.com", username="anna")
+    assert response.status_code == 400
+    assert "Ta nazwa jest już zajęta." in response.text
+
+
+def test_forum_pokazuje_nazwe_a_nie_e_mail(client):
+    register(client, email="jan.prywatny@example.com", username="kucharz_jan")
+    login(client, email="jan.prywatny@example.com")
+    client.post("/forum/", data={"category": "Kolacje", "title": "Pad thai z krewetkami", "content": "Makaron ryżowy, krewetki, orzeszki i limonka."})
+    for page in (client.get("/forum/").text, client.get("/forum/1").text):
+        assert "kucharz_jan" in page
+        assert "jan.prywatny@example.com" not in page
+
+
+def test_zmiana_nazwy_na_stronie_konta(app, client):
+    register(client, username="pierwsza")
+    register(client, email="ktos@example.com", username="zajeta")
+    login(client)
+    assert client.post("/account/username", data={"username": "ZAJETA"}).status_code == 400
+    response = client.post("/account/username", data={"username": "nowa.nazwa"})
+    assert response.headers["Location"] == "/dashboard"
+    assert first_user(app).username == "nowa.nazwa"

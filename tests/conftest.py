@@ -69,10 +69,15 @@ def csrf_app():
     yield from _build(make_config(WTF_CSRF_ENABLED=True))
 
 
-def register(client, email="jan@example.com", password=PASSWORD, confirm=None):
+def register(client, email="jan@example.com", password=PASSWORD, confirm=None, username=None):
     return client.post(
         "/register",
-        data={"email": email, "password": password, "confirm": password if confirm is None else confirm},
+        data={
+            "username": username if username is not None else email.split("@")[0].replace("+", "-"),
+            "email": email,
+            "password": password,
+            "confirm": password if confirm is None else confirm,
+        },
     )
 
 

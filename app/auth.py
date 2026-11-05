@@ -12,6 +12,7 @@ from .forms import ForgotPasswordForm, LoginForm, RegisterForm, ResetPasswordFor
 from .models import User
 from .security import hash_password, needs_rehash, verify_password
 from .timeutil import utcnow
+from .usernames import TAKEN_MESSAGE, username_taken
 
 bp = Blueprint("auth", __name__)
 
@@ -46,18 +47,25 @@ def register():
     form = RegisterForm()
     if form.validate_on_submit():
         email = form.email.data.strip().lower()
-        user = User(email=email, password_hash=hash_password(form.password.data))
-        db.session.add(user)
-        try:
-            db.session.commit()
-        except IntegrityError:
-            # Unikalnosc adresu pilnuje baza, wiec dwa rownoczesne zadania
-            # nie utworza dwoch kont.
-            db.session.rollback()
-            form.email.errors.append("Konto z tym adresem e-mail już istnieje.")
+        username = form.username.data
+        if username_taken(username):
+            form.username.errors.append(TAKEN_MESSAGE)
         else:
-            flash("Konto zostało utworzone. Możesz się zalogować.", "success")
-            return redirect(url_for("auth.login"))
+            user = User(email=email, username=username, password_hash=hash_password(form.password.data))
+            db.session.add(user)
+            try:
+                db.session.commit()
+            except IntegrityError:
+                # Unikalnosci adresu i nazwy pilnuje baza, wiec dwa rownoczesne
+                # zadania nie utworza dwoch kont.
+                db.session.rollback()
+                if username_taken(username):
+                    form.username.errors.append(TAKEN_MESSAGE)
+                else:
+                    form.email.errors.append("Konto z tym adresem e-mail już istnieje.")
+            else:
+                flash("Konto zostało utworzone. Możesz się zalogować.", "success")
+                return redirect(url_for("auth.login"))
 
     return render_template("register.html", form=form), 400 if form.errors else 200
 

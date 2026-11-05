@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from flask_login import UserMixin
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .extensions import db, login_manager
@@ -12,6 +12,9 @@ class User(UserMixin, db.Model):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
+    # Nazwa widoczna dla innych przy przepisach i komentarzach. Adres e-mail
+    # pozostaje prywatny i nie jest nigdzie pokazywany innym uzytkownikom.
+    username: Mapped[str] = mapped_column(String(30), nullable=False)
     # Przechowujemy wylacznie hash Argon2id, nigdy samo haslo.
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -38,6 +41,11 @@ class User(UserMixin, db.Model):
     def get_id(self) -> str:
         # Identyfikator w ciasteczku sesji zawiera wersje sesji.
         return f"{self.id}:{self.session_version}"
+
+
+# Unikalnosc nazwy bez rozrozniania wielkosci liter ("Anna" i "anna" to ta sama nazwa).
+# Pilnuje jej baza, wiec dwa rownoczesne zadania nie utworza duplikatu.
+Index("uq_users_username_lower", func.lower(User.username), unique=True)
 
 
 class PasswordResetToken(db.Model):

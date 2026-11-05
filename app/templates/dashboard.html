@@ -4,10 +4,10 @@
 {% block main_class %}account-page{% endblock %}
 {% block content %}
     <header class="account-head">
-        <span class="avatar" aria-hidden="true">{{ current_user.email[0]|upper }}</span>
+        <span class="avatar" aria-hidden="true">{{ current_user.username[0]|upper }}</span>
         <div>
-            <h1>Twoje konto</h1>
-            <p>Na forum od {{ current_user.created_at.strftime("%d.%m.%Y") }}</p>
+            <h1>{{ current_user.username }}</h1>
+            <p>Twoje konto · na forum od {{ current_user.created_at.strftime("%d.%m.%Y") }}</p>
         </div>
     </header>
 
@@ -16,7 +16,11 @@
             <h2 id="tile-account">Dane konta</h2>
             <dl class="details">
                 <div>
-                    <dt>Adres e-mail</dt>
+                    <dt>Nazwa użytkownika <span class="dt-note">widoczna dla innych</span></dt>
+                    <dd class="dd-with-action">{{ current_user.username }} <a href="{{ url_for('account.change_username') }}">Zmień</a></dd>
+                </div>
+                <div>
+                    <dt>Adres e-mail <span class="dt-note">tylko dla Ciebie</span></dt>
                     <dd>{{ current_user.email }}</dd>
                 </div>
                 <div>

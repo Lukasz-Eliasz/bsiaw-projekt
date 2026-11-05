@@ -1,10 +1,12 @@
-from flask import Blueprint, flash, redirect, render_template, url_for
+from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy.exc import IntegrityError
 
 from . import email_code
 from .extensions import db
-from .forms import DisableTwoFactorForm, SendCodeForm, TwoFactorForm
+from .forms import DisableTwoFactorForm, SendCodeForm, TwoFactorForm, UsernameForm
 from .security import verify_password
+from .usernames import TAKEN_MESSAGE, username_taken
 
 bp = Blueprint("account", __name__, url_prefix="/account")
 
@@ -73,3 +75,30 @@ def two_factor_disable():
         return render_template("two_factor_disable.html", form=form), 401
 
     return render_template("two_factor_disable.html", form=form), 400 if form.errors else 200
+
+
+@bp.route("/username", methods=["GET", "POST"])
+@login_required
+def change_username():
+    form = UsernameForm()
+    if request.method == "GET":
+        form.username.data = current_user.username
+
+    if form.validate_on_submit():
+        new_name = form.username.data
+        if new_name == current_user.username:
+            return redirect(url_for("main.dashboard"))
+        if username_taken(new_name, exclude_user_id=current_user.id):
+            form.username.errors.append(TAKEN_MESSAGE)
+        else:
+            current_user.username = new_name
+            try:
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+                form.username.errors.append(TAKEN_MESSAGE)
+            else:
+                flash("Nazwa użytkownika została zmieniona.", "success")
+                return redirect(url_for("main.dashboard"))
+
+    return render_template("account_username.html", form=form), 400 if form.errors else 200
