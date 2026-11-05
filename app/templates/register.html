@@ -5,6 +5,7 @@
     <h1>Rejestracja</h1>
     <form method="post" novalidate>
         {{ form.hidden_tag() }}
+        {{ field(form.username, autocomplete="username") }}
         {{ field(form.email, autocomplete="email") }}
         {{ field(form.password, autocomplete="new-password") }}
         {{ field(form.confirm, autocomplete="new-password") }}

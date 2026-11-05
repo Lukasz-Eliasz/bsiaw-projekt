@@ -6,8 +6,8 @@
 
 {% macro comment_body(c, label) %}
     <div class="comment-head">
-        <span class="comment-avatar" aria-hidden="true">{{ c.author.email[0]|upper }}</span>
-        <span class="comment-author">{{ c.author.email }}</span>
+        <span class="comment-avatar" aria-hidden="true">{{ c.author.username[0]|upper }}</span>
+        <span class="comment-author">{{ c.author.username }}</span>
         <span class="comment-date">{{ when(c.created_at) }}{% if c.updated_at %} · edytowano {{ when(c.updated_at) }}{% endif %}</span>
     </div>
     <p class="comment-text">{{ c.content }}</p>
@@ -26,9 +26,9 @@
         <span class="pill">{{ recipe.category }}</span>
         <h1>{{ recipe.title }}</h1>
         <p class="recipe-byline">
-            <span class="comment-avatar" aria-hidden="true">{{ recipe.author.email[0]|upper }}</span>
+            <span class="comment-avatar" aria-hidden="true">{{ recipe.author.username[0]|upper }}</span>
             <span>
-                <strong>{{ recipe.author.email }}</strong><br>
+                <strong>{{ recipe.author.username }}</strong><br>
                 {{ when(recipe.created_at) }}{% if recipe.updated_at %} · edytowano {{ when(recipe.updated_at) }}{% endif %}
             </span>
         </p>

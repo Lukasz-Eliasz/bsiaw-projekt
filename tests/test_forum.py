@@ -4,7 +4,7 @@ from app.security import hash_password
 
 
 def _create_and_login(client, email="kucharz@example.com", password="PoprawneHaslo123!"):
-    user = User(email=email, password_hash=hash_password(password))
+    user = User(email=email, username=email.split("@")[0], password_hash=hash_password(password))
     db.session.add(user)
     db.session.commit()
     client.post("/login", data={"email": email, "password": password})

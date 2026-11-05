@@ -1,7 +1,12 @@
 {% macro field(f) %}
 <div class="field">
     {{ f.label }}
-    {{ f(**kwargs) }}
+    {% if f.description %}
+        {{ f(**dict(kwargs, **{"aria-describedby": f.id ~ "-hint"})) }}
+        <p class="field-hint" id="{{ f.id }}-hint">{{ f.description }}</p>
+    {% else %}
+        {{ f(**kwargs) }}
+    {% endif %}
     {% for error in f.errors %}
         <p class="field-error">{{ error }}</p>
     {% endfor %}

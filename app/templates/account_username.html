@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_field.html" import field %}
+{% block title %}Zmień nazwę użytkownika{% endblock %}
+{% block content %}
+    <p class="back-link"><a href="{{ url_for('main.dashboard') }}">&larr; Wróć do konta</a></p>
+    <h1>Nazwa użytkownika</h1>
+    <form method="post" novalidate>
+        {{ form.hidden_tag() }}
+        {{ field(form.username, autocomplete="username", autofocus=true) }}
+        <div class="form-actions">
+            {{ form.submit(class="btn-submit") }}
+            <a class="btn btn-secondary" href="{{ url_for('main.dashboard') }}">Anuluj</a>
+        </div>
+    </form>
+{% endblock %}

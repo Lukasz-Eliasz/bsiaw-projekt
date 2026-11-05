@@ -56,7 +56,7 @@
                         <h3><a class="card-link" href="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}">{{ recipe.title }}</a></h3>
                         <p class="recipe-excerpt">{{ recipe.content|truncate(160, killwords=True, end='…') }}</p>
                         <footer class="recipe-meta">
-                            <span class="meta-author">{{ recipe.author.email }}</span>
+                            <span class="meta-author">{{ recipe.author.username }}</span>
                             <span class="meta-sep" aria-hidden="true">·</span>
                             {{ when(recipe.created_at) }}
                             <span class="meta-comments" title="Komentarze">

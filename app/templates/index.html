@@ -7,7 +7,7 @@
             {% if current_user.is_authenticated %}
                 <p class="eyebrow">Witaj z powrotem</p>
                 <h1>Co dziś gotujemy?</h1>
-                <p class="lead">Jesteś zalogowany jako <strong>{{ current_user.email }}</strong>. Zajrzyj, jakie przepisy pojawiły się na forum, albo dodaj własny.</p>
+                <p class="lead">Jesteś zalogowany jako <strong>{{ current_user.username }}</strong>. Zajrzyj, jakie przepisy pojawiły się na forum, albo dodaj własny.</p>
                 <div class="actions">
                     <a class="btn btn-primary" href="{{ url_for('forum.recipe_list') }}">Przejdź do przepisów</a>
                     <a class="btn btn-secondary" href="{{ url_for('main.dashboard') }}">Twoje konto</a>
