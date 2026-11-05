@@ -13,9 +13,9 @@
                     <a class="btn btn-secondary" href="{{ url_for('main.dashboard') }}">Twój panel</a>
                 </div>
             {% else %}
-                <p class="eyebrow">Forum dla domowych kucharzy</p>
+                <p class="eyebrow">Kuchnie z całego świata</p>
                 <h1>Gotuj, dziel się, komentuj.</h1>
-                <p class="lead">Publikuj sprawdzone przepisy, podpatruj, co gotują inni, i rozmawiaj o tym, co wyszło, a co trzeba jeszcze dopracować.</p>
+                <p class="lead">Od sushi i curry po pierogi i tiramisu. Publikuj sprawdzone przepisy, odkrywaj dania z różnych zakątków świata i rozmawiaj o tym, co wyszło, a co warto jeszcze dopracować.</p>
                 <div class="actions">
                     <a class="btn btn-primary" href="{{ url_for('auth.register') }}">Załóż konto</a>
                     <a class="btn btn-secondary" href="{{ url_for('auth.login') }}">Zaloguj się</a>
@@ -35,23 +35,30 @@
         </div>
 
         <div class="hero-art" aria-hidden="true">
+            <ul class="demo-tags">
+                <li>japońska</li>
+                <li>indyjska</li>
+                <li>włoska</li>
+                <li>meksykańska</li>
+            </ul>
             <div class="demo-card demo-card-back">
                 <span class="pill pill-small">Zupy</span>
-                <p class="demo-title">Żurek na zakwasie</p>
+                <p class="demo-title">Ramen tonkotsu</p>
+                <p class="demo-meta">kuchnia japońska</p>
             </div>
             <div class="demo-card demo-card-front">
-                <span class="pill pill-small">Desery i wypieki</span>
-                <p class="demo-title">Szarlotka babci</p>
-                <p class="demo-meta">3 komentarze</p>
+                <span class="pill pill-small">Obiady</span>
+                <p class="demo-title">Curry z ciecierzycą</p>
+                <p class="demo-meta">kuchnia indyjska · 3 komentarze</p>
                 <ul class="demo-lines">
-                    <li>1 kg kwaśnych jabłek</li>
-                    <li>300 g mąki</li>
-                    <li>200 g zimnego masła</li>
+                    <li>400 g ciecierzycy</li>
+                    <li>puszka mleka kokosowego</li>
+                    <li>2 łyżki pasty curry</li>
                 </ul>
             </div>
             <div class="demo-comment">
                 <span class="demo-avatar">M</span>
-                <p>Upiekłam w sobotę, zniknęła w godzinę!</p>
+                <p>Dodałam więcej imbiru, wyszło rewelacyjnie!</p>
             </div>
         </div>
     </section>
@@ -64,7 +71,7 @@
                 <path d="M9 8h6"/>
             </svg>
             <h2>Przepisy w kategoriach</h2>
-            <p>Od śniadań po wypieki. Filtruj według kategorii i szybko znajdź to, na co masz dziś ochotę.</p>
+            <p>Od śniadań po desery, z każdej kuchni świata. Filtruj według kategorii i szybko znajdź to, na co masz dziś ochotę.</p>
         </article>
         <article class="feature">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

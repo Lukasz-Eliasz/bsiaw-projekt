@@ -3,18 +3,18 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}BSiAW{% endblock %} - Forum kucharskie</title>
+    <title>{% block title %}Strona główna{% endblock %} - Forum gastronomiczne</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
     <header class="site-header">
         <a class="brand" href="{{ url_for('main.index') }}">
             <svg class="brand-mark" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7 17v-3.6a4 4 0 0 1-1.2-7.2A4 4 0 0 1 12 3.8a4 4 0 0 1 6.2 2.4A4 4 0 0 1 17 13.4V17"/>
-                <path d="M7 17h10v3.2H7z"/>
-                <path d="M10.5 17v-3M13.5 17v-3"/>
+                <path d="M4 17a8 8 0 0 1 16 0z"/>
+                <path d="M2.5 17h19M3.5 20h17"/>
+                <path d="M12 9V7.2M10.5 7h3"/>
             </svg>
-            <span class="brand-text">Forum kucharskie<small>BSiAW</small></span>
+            <span class="brand-text">Forum gastronomiczne</span>
         </a>
         <nav class="site-nav">
             {% if current_user.is_authenticated %}
