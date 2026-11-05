@@ -35,8 +35,8 @@ body {
 }
 
 h1, h2, h3 { font-family: var(--font-serif); font-weight: 600; line-height: 1.2; }
-a { color: var(--accent-dark); }
-a:visited { color: var(--accent-dark); }
+/* :where() ma zerowa specyficznosc, wiec .brand, .btn czy .pill zawsze wygrywaja z tym kolorem. */
+a:where(:link, :visited) { color: var(--accent-dark); }
 a:hover { color: var(--accent); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 
@@ -65,7 +65,9 @@ a:hover { color: var(--accent); }
     text-decoration: none;
 }
 .site-nav a:hover, .site-nav button.link:hover { background: rgba(248, 246, 242, 0.12); color: #fff; }
+.site-nav a.active { box-shadow: inset 0 -2px 0 var(--saffron); border-radius: 8px 8px 0 0; color: #fff; font-weight: 600; }
 .site-nav a.nav-cta { background: var(--accent); color: #fff; font-weight: 600; }
+.site-nav a.nav-cta.active { box-shadow: none; border-radius: 8px; }
 .site-nav a.nav-cta:hover { background: var(--accent-hover); color: #fff; }
 button.link { background: none; border: none; padding: 0; font: inherit; cursor: pointer; }
 

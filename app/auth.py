@@ -35,13 +35,13 @@ def _start_session(user: User, next_url: str | None):
     session.clear()
     session.permanent = True
     login_user(user)
-    return redirect(next_url or url_for("main.dashboard"))
+    return redirect(next_url or url_for("forum.recipe_list"))
 
 
 @bp.route("/register", methods=["GET", "POST"])
 def register():
     if current_user.is_authenticated:
-        return redirect(url_for("main.dashboard"))
+        return redirect(url_for("forum.recipe_list"))
 
     form = RegisterForm()
     if form.validate_on_submit():
@@ -65,7 +65,7 @@ def register():
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     if current_user.is_authenticated:
-        return redirect(url_for("main.dashboard"))
+        return redirect(url_for("forum.recipe_list"))
 
     form = LoginForm()
     if form.validate_on_submit():

@@ -10,7 +10,7 @@
                 <p class="lead">Jesteś zalogowany jako <strong>{{ current_user.email }}</strong>. Zajrzyj, jakie przepisy pojawiły się na forum, albo dodaj własny.</p>
                 <div class="actions">
                     <a class="btn btn-primary" href="{{ url_for('forum.recipe_list') }}">Przejdź do przepisów</a>
-                    <a class="btn btn-secondary" href="{{ url_for('main.dashboard') }}">Twój panel</a>
+                    <a class="btn btn-secondary" href="{{ url_for('main.dashboard') }}">Twoje konto</a>
                 </div>
             {% else %}
                 <p class="eyebrow">Kuchnie z całego świata</p>
