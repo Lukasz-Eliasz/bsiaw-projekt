@@ -1,9 +1,10 @@
 from flask import Blueprint, current_app, jsonify, render_template
-from flask_login import login_required
-from sqlalchemy import text
+from flask_login import current_user, login_required
+from sqlalchemy import func, select, text
 
 from .extensions import db
 from .forms import RECIPE_CATEGORIES
+from .models import Recipe, RecipeComment
 
 bp = Blueprint("main", __name__)
 
@@ -16,7 +17,34 @@ def index():
 @bp.get("/dashboard")
 @login_required
 def dashboard():
-    return render_template("dashboard.html")
+    user_id = current_user.id
+    recipe_count = db.session.scalar(
+        select(func.count()).select_from(Recipe).where(Recipe.user_id == user_id)
+    )
+    comment_count = db.session.scalar(
+        select(func.count()).select_from(RecipeComment).where(RecipeComment.user_id == user_id)
+    )
+    latest_recipes = db.session.execute(
+        select(Recipe)
+        .where(Recipe.user_id == user_id)
+        .order_by(Recipe.created_at.desc(), Recipe.id.desc())
+        .limit(5)
+    ).scalars().all()
+    # Komentarz razem z tytulem przepisu, pod ktorym zostal napisany.
+    latest_comments = db.session.execute(
+        select(RecipeComment, Recipe.title)
+        .join(Recipe, Recipe.id == RecipeComment.recipe_id)
+        .where(RecipeComment.user_id == user_id)
+        .order_by(RecipeComment.created_at.desc(), RecipeComment.id.desc())
+        .limit(3)
+    ).all()
+    return render_template(
+        "dashboard.html",
+        recipe_count=recipe_count,
+        comment_count=comment_count,
+        latest_recipes=latest_recipes,
+        latest_comments=latest_comments,
+    )
 
 
 @bp.get("/health")
