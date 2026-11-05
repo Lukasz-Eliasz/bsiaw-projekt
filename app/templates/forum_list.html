@@ -1,71 +1,79 @@
 {% extends "base.html" %}
+{% from "_field.html" import field %}
 {% block title %}Forum gastronomiczne{% endblock %}
+{% block main_class %}forum-page{% endblock %}
 {% block content %}
-    <h1>Forum gastronomiczne</h1>
-    <p>Dziel się sprawdzonymi przepisami z dowolnej kuchni świata i komentuj dania innych użytkowników.</p>
+    <header class="page-head">
+        <h1>Forum gastronomiczne</h1>
+        <p class="page-lead">Dziel się sprawdzonymi przepisami z dowolnej kuchni świata i komentuj dania innych użytkowników.</p>
+    </header>
 
-    <section>
-        <h2>Filtruj według kategorii</h2>
-        <p>
-            <a href="{{ url_for('forum.recipe_list') }}">Wszystkie</a>
-            {% for cat_value, cat_label in categories %}
-                | <a href="{{ url_for('forum.recipe_list', category=cat_value) }}">{{ cat_label }}</a>
-            {% endfor %}
-        </p>
-    </section>
-
-    <hr>
-
-    <section>
-        <h2>Dodaj nowy przepis</h2>
-        <form method="post" action="{{ url_for('forum.recipe_list') }}" novalidate>
+    {# Formularz schowany pod przyciskiem. Bez JavaScriptu (CSP), wystarczy element <details>.
+       Po nieudanej probie dodania przepisu formularz jest od razu rozwiniety, zeby bylo widac bledy. #}
+    <details class="composer"{% if form.errors %} open{% endif %}>
+        <summary>
+            <span class="composer-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </span>
+            <span class="composer-text">
+                <strong>Dodaj przepis</strong>
+                <span>Podziel się daniem, które ostatnio Ci wyszło</span>
+            </span>
+        </summary>
+        <form class="composer-form" method="post" action="{{ url_for('forum.recipe_list') }}" novalidate>
             {{ form.hidden_tag() }}
-            <div>
-                {{ form.category.label }}<br>
-                {{ form.category() }}
-                {% for error in form.category.errors %}
-                    <p class="error">{{ error }}</p>
-                {% endfor %}
+            <div class="form-row">
+                {{ field(form.title, placeholder="Np. Pad thai z krewetkami") }}
+                {{ field(form.category) }}
             </div>
-            <div>
-                {{ form.title.label }}<br>
-                {{ form.title(size=60) }}
-                {% for error in form.title.errors %}
-                    <p class="error">{{ error }}</p>
-                {% endfor %}
-            </div>
-            <div>
-                {{ form.content.label }}<br>
-                {{ form.content(rows=6, cols=60) }}
-                {% for error in form.content.errors %}
-                    <p class="error">{{ error }}</p>
-                {% endfor %}
-            </div>
-            <p>{{ form.submit() }}</p>
+            {{ field(form.content, rows=8, placeholder="Składniki, a pod nimi kolejne kroki przygotowania") }}
+            {{ form.submit(class="btn-submit") }}
         </form>
-    </section>
+    </details>
 
-    <hr>
-
-    <section>
-        <h2>Opublikowane przepisy {% if selected_category %}({{ selected_category }}){% endif %}</h2>
-        {% for recipe in recipes %}
-            <article>
-                <h3>
-                    <a href="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}">{{ recipe.title }}</a>
-                </h3>
-                <p>
-                    <small>
-                        Kategoria: <strong>{{ recipe.category }}</strong> |
-                        Autor: <strong>{{ recipe.author.email }}</strong> |
-                        Data: {{ recipe.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
-                    </small>
-                </p>
-                <p>{{ recipe.content[:200] }}{% if recipe.content|length > 200 %}...{% endif %}</p>
-            </article>
-            <hr>
-        {% else %}
-            <p>Brak przepisów w tej kategorii. Dodaj pierwszy przepis powyżej!</p>
+    <nav class="category-filter" aria-label="Filtruj według kategorii">
+        {% set valid_selected = selected_category in categories|map(attribute=0)|list %}
+        <a class="pill{% if not valid_selected %} active{% endif %}" href="{{ url_for('forum.recipe_list') }}"{% if not valid_selected %} aria-current="page"{% endif %}>Wszystkie</a>
+        {% for cat_value, cat_label in categories %}
+            {% set is_active = cat_value == selected_category %}
+            <a class="pill{% if is_active %} active{% endif %}" href="{{ url_for('forum.recipe_list', category=cat_value) }}"{% if is_active %} aria-current="page"{% endif %}>{{ cat_label }}</a>
         {% endfor %}
+    </nav>
+
+    <section aria-labelledby="recipes-heading">
+        <div class="section-head">
+            <h2 id="recipes-heading">{{ selected_category if valid_selected else "Najnowsze przepisy" }}</h2>
+            <span class="section-count">{{ recipes|length }}</span>
+        </div>
+
+        {% if recipes %}
+            <div class="recipe-grid">
+                {% for recipe in recipes %}
+                    {% set count = comment_counts.get(recipe.id, 0) %}
+                    <article class="recipe-card">
+                        <span class="pill pill-small">{{ recipe.category }}</span>
+                        <h3><a class="card-link" href="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}">{{ recipe.title }}</a></h3>
+                        <p class="recipe-excerpt">{{ recipe.content|truncate(160, killwords=True, end='…') }}</p>
+                        <footer class="recipe-meta">
+                            <span class="meta-author">{{ recipe.author.email }}</span>
+                            <span class="meta-sep" aria-hidden="true">·</span>
+                            <time datetime="{{ recipe.created_at.isoformat() }}">{{ recipe.created_at.strftime("%d.%m.%Y") }}</time>
+                            <span class="meta-comments" title="Komentarze">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/></svg>
+                                {{ count }}<span class="visually-hidden"> komentarzy</span>
+                            </span>
+                        </footer>
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 17a8 8 0 0 1 16 0z"/><path d="M2.5 17h19M3.5 20h17"/><path d="M12 9V7.2M10.5 7h3"/>
+                </svg>
+                <p class="empty-title">Na razie pusto</p>
+                <p>W tej kategorii nie ma jeszcze przepisów. Dodaj pierwszy przyciskiem „Dodaj przepis” powyżej.</p>
+            </div>
+        {% endif %}
     </section>
 {% endblock %}

@@ -1,31 +1,20 @@
 {% extends "base.html" %}
+{% from "_field.html" import field %}
 {% block title %}Edytuj przepis{% endblock %}
+{% block main_class %}card-page card-page-wide{% endblock %}
 {% block content %}
+    <p class="back-link"><a href="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}">&larr; Wróć do przepisu</a></p>
     <h1>Edycja przepisu</h1>
     <form method="post" action="{{ url_for('forum.edit_recipe', recipe_id=recipe.id) }}" novalidate>
         {{ form.hidden_tag() }}
-        <div>
-            {{ form.category.label }}<br>
-            {{ form.category() }}
-            {% for error in form.category.errors %}
-                <p class="error">{{ error }}</p>
-            {% endfor %}
+        <div class="form-row">
+            {{ field(form.title) }}
+            {{ field(form.category) }}
         </div>
-        <div>
-            {{ form.title.label }}<br>
-            {{ form.title(size=60) }}
-            {% for error in form.title.errors %}
-                <p class="error">{{ error }}</p>
-            {% endfor %}
+        {{ field(form.content, rows=10) }}
+        <div class="form-actions">
+            {{ form.submit(class="btn-submit") }}
+            <a class="btn btn-secondary" href="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}">Anuluj</a>
         </div>
-        <div>
-            {{ form.content.label }}<br>
-            {{ form.content(rows=6, cols=60) }}
-            {% for error in form.content.errors %}
-                <p class="error">{{ error }}</p>
-            {% endfor %}
-        </div>
-        <p>{{ form.submit() }}</p>
     </form>
-    <p><a href="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}">Anuluj</a></p>
 {% endblock %}
