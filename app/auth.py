@@ -6,7 +6,7 @@ from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from . import mail, password_reset, two_factor
+from . import audit, mail, password_reset, two_factor
 from .extensions import db
 from .forms import (
     ForgotPasswordForm,
@@ -72,6 +72,7 @@ def register():
                 else:
                     form.email.errors.append("Konto z tym adresem e-mail już istnieje.")
             else:
+                audit.security_event("registration", user_id=user.id)
                 flash("Konto zostało utworzone. Możesz się zalogować.", "success")
                 return redirect(url_for("auth.login"))
 
@@ -97,13 +98,21 @@ def login():
             if user.two_factor_enabled:
                 # Haslo jest poprawne, ale sesja zalogowanego uzytkownika powstanie
                 # dopiero po podaniu kodu z aplikacji.
+                audit.security_event("login_password_ok_2fa_required", user_id=user.id)
                 session.clear()
                 session["2fa_user"] = user.get_id()
                 session["2fa_deadline"] = time.time() + TWO_FACTOR_WINDOW_SECONDS
                 session["2fa_next"] = next_url
                 return redirect(url_for("auth.login_two_factor"))
+            audit.security_event("login_success", user_id=user.id, two_factor=False)
             return _start_session(user, next_url)
 
+        # W logu odrozniamy zle haslo od nieistniejacego konta (uzytkownik tego nie widzi).
+        audit.warning(
+            "login_failed",
+            user_id=user.id if user else None,
+            reason="bad_password" if user else "unknown_account",
+        )
         # Ten sam komunikat dla zlego hasla i nieistniejacego konta.
         flash("Nieprawidłowy adres e-mail lub hasło.", "error")
         return render_template("login.html", form=form), 401
@@ -142,6 +151,7 @@ def login_two_factor():
         ok = two_factor.verify(user, form.code.data)
         db.session.commit()   # zapis numeru uzytego kodu albo licznika bledow
         if ok:
+            audit.security_event("login_success", user_id=user.id, two_factor=True, method=ok)
             return _start_session(user, session.get("2fa_next"))
         if two_factor.is_locked(user):
             return _restart_login(LOCKED_MESSAGE, "error")
@@ -154,6 +164,7 @@ def login_two_factor():
 @bp.route("/logout", methods=["POST"])
 @login_required
 def logout():
+    audit.security_event("logout", user_id=current_user.id)
     logout_user()
     session.clear()
     flash("Wylogowano.", "success")
@@ -166,6 +177,7 @@ def forgot_password():
     if form.validate_on_submit():
         email = form.email.data.lower()
         user = db.session.scalar(select(User).where(User.email == email))
+        audit.security_event("password_reset_requested", user_id=user.id if user else None, account_exists=user is not None)
         if user is not None:
             token = password_reset.create_token(user)
             link = current_app.config["APP_BASE_URL"] + url_for("auth.reset_password", token=token)
@@ -185,6 +197,7 @@ def forgot_password():
 def reset_password(token: str):
     record = password_reset.find_valid_token(token)
     if record is None:
+        audit.warning("password_reset_invalid_token")
         flash("Link do zmiany hasła jest nieprawidłowy, został już użyty albo wygasł.", "error")
         return redirect(url_for("auth.forgot_password"))
 
@@ -209,6 +222,7 @@ def reset_password(token: str):
         record.used_at = utcnow()
         db.session.commit()
         session.clear()
+        audit.security_event("password_reset_completed", user_id=user.id, two_factor=needs_code)
         mail.send_security_notice(user.email, "Hasło do Twojego konta zostało zmienione.")
         flash("Hasło zostało zmienione. Zaloguj się nowym hasłem.", "success")
         return redirect(url_for("auth.login"))

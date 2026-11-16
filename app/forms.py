@@ -286,7 +286,8 @@ class RecipeForm(FlaskForm):
 
 class CommentForm(FlaskForm):
     parent_id = HiddenField(
-        validators=[Optional(), Regexp(r"^\d*$", message="Nieprawidłowy identyfikator.")]
+        # Najwyzej 9 cyfr: wieksza liczba przekroczylaby typ integer w bazie (blad 500).
+        validators=[Optional(), Regexp(r"^\d{1,9}$", message="Nieprawidłowy identyfikator.")]
     )
     content = TextAreaField(
         "Treść komentarza",

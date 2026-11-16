@@ -11,6 +11,16 @@ def _env_flag(name: str, default: bool) -> bool:
     return value in ("1", "true", "yes")
 
 
+def _db_query() -> dict:
+    """Parametry TLS polaczenia z baza. W Azure PostgreSQL wymaga szyfrowanego polaczenia."""
+    query = {}
+    if os.environ.get("DB_SSLMODE"):
+        query["sslmode"] = os.environ["DB_SSLMODE"]          # np. require albo verify-full
+    if os.environ.get("DB_SSLROOTCERT"):
+        query["sslrootcert"] = os.environ["DB_SSLROOTCERT"]  # np. system (systemowe CA)
+    return query
+
+
 def from_environment() -> dict:
     """Cala konfiguracja pochodzi ze zmiennych srodowiskowych, nic nie jest wpisane w kodzie."""
     return {
@@ -23,6 +33,7 @@ def from_environment() -> dict:
             host=os.environ.get("DB_HOST", "db"),
             port=int(os.environ.get("DB_PORT", "5432")),
             database=os.environ["DB_NAME"],
+            query=_db_query(),
         ),
         # pool_pre_ping: restart bazy nie wywraca aplikacji.
         "SQLALCHEMY_ENGINE_OPTIONS": {"pool_pre_ping": True},
@@ -31,6 +42,11 @@ def from_environment() -> dict:
         "SESSION_COOKIE_SAMESITE": "Lax",  # nie jest wysylane w zadaniach POST z obcych stron
         "SESSION_COOKIE_SECURE": _env_flag("SESSION_COOKIE_SECURE", True),  # tylko przez HTTPS
         "PERMANENT_SESSION_LIFETIME": timedelta(minutes=30),
+        # ID profilu Azure Front Door (naglowek X-Azure-FDID). Ustawione: aplikacja przyjmuje
+        # tylko ruch z Front Doora. Puste: tryb lokalny za Nginx. Opis w app/proxy.py.
+        "FRONT_DOOR_ID": os.environ.get("FRONT_DOOR_ID", "").strip(),
+        # Ile sekund przegladarka ma pamietac, zeby laczyc sie tylko po HTTPS (0 = wylaczone).
+        "HSTS_SECONDS": int(os.environ.get("HSTS_SECONDS") or "31536000"),
         # Adres strony uzywany w linkach do resetu hasla. Nie budujemy go z naglowka Host,
         # bo atakujacy moglby go podmienic i przechwycic token (password reset poisoning).
         "APP_BASE_URL": os.environ.get("APP_BASE_URL", "http://localhost:8080").rstrip("/"),

@@ -153,6 +153,85 @@ host `localhost`, port `5433`, baza `bsiaw`, użytkownik `bsiaw_app` i hasło
 z danymi logowania do maszyny wirtualnej (tymi samymi co w PuTTY). W zakładce
 *Options* zaznacz **Read-only**, żeby przypadkiem nie zmienić danych.
 
+## Wdrożenie w Azure
+
+### Zmienne środowiskowe
+
+Oprócz zmiennych z `.env.example` w Azure App Service ustawiamy:
+
+| Zmienna | Wartość | Po co |
+|---|---|---|
+| `DB_HOST` | `<serwer>.postgres.database.azure.com` | Adres Azure Database for PostgreSQL |
+| `DB_USER`, `DB_PASSWORD` | konto `bsiaw_app` | Konto aplikacji, nie administratora |
+| `DB_SSLMODE` | `require` (albo `verify-full`) | Szyfrowane połączenie z bazą |
+| `DB_SSLROOTCERT` | `system` (tylko przy `verify-full`) | Certyfikat serwera sprawdzany systemowymi CA |
+| `FRONT_DOOR_ID` | ID profilu Front Door (*Overview → Front Door ID*) | Odrzucanie ruchu z pominięciem Front Doora |
+| `APP_BASE_URL` | `https://<twoja-domena>` | Adres w linkach do resetu hasła |
+| `SESSION_COOKIE_SECURE` | `true` | Ciasteczko tylko przez HTTPS |
+| `APPLICATIONINSIGHTS_CONNECTION_STRING` | ustawia App Service po podpięciu Application Insights | Telemetria |
+| `WEBSITES_PORT` | `8000` | Port, na którym słucha kontener |
+| `WEB_CONCURRENCY` | np. `2` | Liczba procesów Gunicorna |
+
+Sekrety (`SECRET_KEY`, `TWO_FACTOR_KEY`, `DB_PASSWORD`, `SMTP_PASSWORD`) nie są wpisywane
+wprost, tylko pobierane z Key Vault przez odwołania
+`@Microsoft.KeyVault(SecretUri=...)` w ustawieniach App Service.
+
+### Front Door
+
+Aplikacja w trybie Front Door (ustawione `FRONT_DOOR_ID`):
+
+- odrzuca kodem 403 żądania bez nagłówka `X-Azure-FDID` naszego profilu
+  (wyjątek: `GET /health` dla mechanizmu Health check w App Service),
+- bierze adres klienta z `X-Azure-ClientIP`, a domenę z `X-Forwarded-Host`,
+  które ustawia Front Door; podrobiony `X-Forwarded-For` nie ma znaczenia.
+
+Front Door musi łączyć się z App Service po HTTPS. Dodatkowo w App Service warto
+włączyć ograniczenie dostępu (*Networking → Access restrictions*) do znacznika usługi
+`AzureFrontDoor.Backend` z nagłówkiem `X-Azure-FDID`; to ta sama ochrona na poziomie platformy.
+
+### Konto aplikacji w bazie
+
+W zarządzanym PostgreSQL skrypty z `db/init` nie uruchamiają się same. Konto `bsiaw_app`
+tworzysz raz, z konta administratora serwera, tym samym plikiem co lokalnie:
+
+```bash
+psql "host=<serwer>.postgres.database.azure.com user=<admin> dbname=bsiaw sslmode=require" \
+     -v ON_ERROR_STOP=1 -v app_user=bsiaw_app -v app_password='<haslo>' \
+     -f db/init/app-user.psql
+```
+
+Migracje (`flask db upgrade`) muszą działać z tego samego konta administratora,
+bo prawa dla `bsiaw_app` dotyczą tabel tworzonych przez to konto.
+
+### Logi zdarzeń bezpieczeństwa
+
+Każde zdarzenie to jedna linia `SECURITY {json}` w logach aplikacji, np.:
+
+```
+SECURITY {"event": "login_failed", "ip": "203.0.113.7", "user_id": 12, "reason": "bad_password", "path": "/login"}
+```
+
+| Zdarzenie | Kiedy |
+|---|---|
+| `login_failed` | Złe hasło (`bad_password`) lub nieistniejące konto (`unknown_account`) |
+| `login_success`, `logout`, `registration` | Udane logowanie, wylogowanie, rejestracja |
+| `two_factor_failed`, `two_factor_locked` | Błędny kod 2FA, blokada po 5 błędach |
+| `two_factor_recovery_code_used` | Użycie kodu zapasowego |
+| `two_factor_enabled`, `two_factor_disabled`, `recovery_codes_regenerated` | Zmiany ustawień 2FA |
+| `password_reset_requested`, `password_reset_completed`, `password_reset_invalid_token` | Reset hasła |
+| `csrf_failed`, `http_403`, `http_413`, `forum_rate_limited` | Odrzucone żądania |
+| `origin_access_denied` | Próba wejścia z pominięciem Front Doora |
+
+W Application Insights pola zdarzenia są w `customDimensions`, np. nieudane logowania
+z ostatniej godziny według adresu IP:
+
+```kusto
+traces
+| where timestamp > ago(1h) and customDimensions.security_event == "login_failed"
+| summarize proby = count() by ip = tostring(customDimensions.security_ip)
+| order by proby desc
+```
+
 ## Testy
 
 Testy korzystają z bazy SQLite w pamięci, więc nie wymagają Dockera ani PostgreSQL.
@@ -183,11 +262,15 @@ app/
   main.py         strona główna, panel, /health
   security.py     hashowanie haseł
   errors.py       strony błędów
+  security_headers.py  nagłówki bezpieczeństwa (CSP, HSTS, X-Frame-Options, cache)
+  proxy.py        zaufanie do Nginx lokalnie albo do Azure Front Door w chmurze
+  audit.py        dziennik zdarzeń bezpieczeństwa
+  telemetry.py    Application Insights (włączane zmienną środowiskową)
   templates/      szablony HTML
   static/         arkusz stylów
 migrations/       migracje bazy danych
 tests/            testy automatyczne
-db/init/          skrypt tworzący konto bazy dla aplikacji
+db/init/          konto bazy dla aplikacji (app-user.psql, także dla Azure)
 nginx/            konfiguracja reverse proxy
 ```
 
@@ -222,4 +305,16 @@ nginx/            konfiguracja reverse proxy
 - Wyłączenie weryfikacji dwuetapowej wymaga hasła i kodu.
 - O zmianie hasła oraz włączeniu i wyłączeniu 2FA właściciel konta dostaje e-mail.
 - Baza i aplikacja nie mają wystawionych portów; na zewnątrz dostępny jest tylko Nginx.
+- Nagłówki bezpieczeństwa ustawia sama aplikacja, więc działają tak samo lokalnie
+  i w Azure: `Content-Security-Policy` (tylko zasoby z naszej domeny, bez osadzania
+  w ramkach), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy`, `Permissions-Policy`, a przy HTTPS także HSTS (rok).
+- Strony aplikacji mają `Cache-Control: no-store`, więc nie trafiają do cache
+  przeglądarki ani Front Doora; pliki statyczne są cache'owane przez godzinę.
+- Limit rozmiaru żądania to 64 KB (kod 413).
+- W Azure aplikacja przyjmuje wyłącznie ruch z naszego Front Doora (nagłówek
+  `X-Azure-FDID`), więc nie da się ominąć WAF, wchodząc pod adres `*.azurewebsites.net`.
+- Połączenie z bazą w Azure jest szyfrowane (TLS, zmienne `DB_SSLMODE`, `DB_SSLROOTCERT`).
+- Zdarzenia bezpieczeństwa (nieudane logowania, błędne kody 2FA, blokady, błędy CSRF,
+  odmowy dostępu) trafiają do logów jako osobne wpisy, bez haseł, kodów i adresów e-mail.
 - Szczegóły błędów trafiają do logów serwera, a użytkownik widzi ogólny komunikat.

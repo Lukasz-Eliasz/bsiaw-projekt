@@ -16,6 +16,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from flask import current_app
 from sqlalchemy import delete, select
 
+from . import audit
 from .extensions import db
 from .models import RecoveryCode, User
 from .timeutil import as_utc, utcnow
@@ -156,8 +157,10 @@ def is_locked(user: User) -> bool:
     return locked_until is not None and locked_until > utcnow()
 
 
-def verify(user: User, code: str) -> bool:
+def verify(user: User, code: str) -> str | None:
     """Sprawdza kod z aplikacji albo kod zapasowy.
+
+    Zwraca "totp" albo "recovery_code" (sposob, ktorym sie udalo) lub None przy bledzie.
 
     Po 5 bledach z rzedu drugi krok jest blokowany na 15 minut. Licznik jest wspolny
     dla logowania, resetu hasla i wylaczania 2FA, wiec nie da sie go obejsc zmiana strony.
@@ -166,16 +169,21 @@ def verify(user: User, code: str) -> bool:
     # czekaja na siebie, wiec nie da sie obejsc limitu prob ani uzyc tego samego kodu dwa razy.
     db.session.refresh(user, with_for_update=True)
     if not user.two_factor_enabled or is_locked(user):
-        return False
-    if _check_totp(user, code) or _use_recovery_code(user, code):
+        return None
+    method = "totp" if _check_totp(user, code) else "recovery_code" if _use_recovery_code(user, code) else None
+    if method is not None:
         user.two_factor_failed_attempts = 0
         user.two_factor_locked_until = None
-        return True
+        if method == "recovery_code":
+            audit.security_event("two_factor_recovery_code_used", user_id=user.id)
+        return method
     user.two_factor_failed_attempts += 1
+    audit.warning("two_factor_failed", user_id=user.id, attempt=user.two_factor_failed_attempts)
     if user.two_factor_failed_attempts >= MAX_FAILED_ATTEMPTS:
         user.two_factor_failed_attempts = 0
         user.two_factor_locked_until = utcnow() + LOCKOUT
-    return False
+        audit.warning("two_factor_locked", user_id=user.id, minutes=int(LOCKOUT.total_seconds() // 60))
+    return None
 
 
 # --- Kody zapasowe -------------------------------------------------------
