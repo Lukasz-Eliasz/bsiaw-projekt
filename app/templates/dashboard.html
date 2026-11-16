@@ -48,7 +48,6 @@
                     <a class="btn btn-secondary btn-small" href="{{ url_for('account.two_factor_disable') }}">Wyłącz</a>
                 </div>
             {% else %}
-                <p class="tile-text">Włącz, żeby przy logowaniu oprócz hasła podawać kod z aplikacji w telefonie (np. Google Authenticator). Samo hasło nie wystarczy wtedy do przejęcia konta.</p>
                 <a class="btn btn-primary btn-small" href="{{ url_for('account.two_factor_setup') }}">Włącz</a>
             {% endif %}
         </section>
