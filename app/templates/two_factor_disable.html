@@ -3,10 +3,11 @@
 {% block title %}Wyłącz weryfikację dwuetapową{% endblock %}
 {% block content %}
     <h1>Wyłącz weryfikację dwuetapową</h1>
-    <p>Potwierdź operację swoim hasłem.</p>
+    <p>Potwierdź operację hasłem i kodem z aplikacji (albo kodem zapasowym).</p>
     <form method="post" novalidate>
         {{ form.hidden_tag() }}
         {{ field(form.password, autocomplete="current-password") }}
+        {{ field(form.code, autocomplete="one-time-code") }}
         {{ form.submit() }}
     </form>
 {% endblock %}

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_field.html" import field %}
+{% block title %}Nowe kody zapasowe{% endblock %}
+{% block content %}
+    <h1>Nowe kody zapasowe</h1>
+    <p>Wygenerujemy 10 nowych kodów zapasowych. Dotychczasowe kody przestaną działać.</p>
+    <form method="post" novalidate>
+        {{ form.hidden_tag() }}
+        {{ field(form.code, autocomplete="one-time-code", autofocus=true) }}
+        {{ form.submit() }}
+    </form>
+    <p><a href="{{ url_for('main.dashboard') }}">Wróć do konta</a></p>
+{% endblock %}

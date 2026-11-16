@@ -1,5 +1,6 @@
 import logging
 
+from cryptography.fernet import Fernet
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -13,6 +14,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config.setdefault("FORUM_RATE_LIMIT_MAX", 5)  # Maks. 5 wpisow w oknie czasowym
     app.config.setdefault("FORUM_RATE_LIMIT_WINDOW", 60)  # Okno czasowe: 60 sekund
     app.config.from_mapping(test_config if test_config is not None else config.from_environment())
+    # Zly klucz 2FA wykrywamy przy starcie, a nie dopiero przy pierwszym logowaniu.
+    Fernet(app.config["TWO_FACTOR_KEY"])
 
     # Aplikacja stoi za Nginx: ufamy naglowkom X-Forwarded-* z jednego proxy.
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)

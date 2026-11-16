@@ -1,60 +1,63 @@
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, make_response, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
-from . import email_code
+from . import mail, two_factor
 from .extensions import db
-from .forms import DisableTwoFactorForm, SendCodeForm, TwoFactorForm, UsernameForm
+from .forms import DisableTwoFactorForm, RecoveryCodesForm, TotpSetupForm, UsernameForm
 from .security import verify_password
 from .usernames import TAKEN_MESSAGE, username_taken
 
 bp = Blueprint("account", __name__, url_prefix="/account")
 
+LOCKED_MESSAGE = "Zbyt wiele błędnych kodów. Spróbuj ponownie za 15 minut."
+
+
+def _no_store(response):
+    # Strony z sekretem TOTP i kodami zapasowymi nie moga trafic do cache przegladarki ani proxy.
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _show_recovery_codes(codes: list[str], title: str):
+    return _no_store(make_response(render_template("two_factor_recovery_codes.html", codes=codes, title=title)))
+
 
 @bp.route("/2fa/setup", methods=["GET", "POST"])
 @login_required
 def two_factor_setup():
-    """Wlaczenie 2FA wymaga podania kodu wyslanego na adres konta, co potwierdza dostep do skrzynki."""
+    """Wlaczenie 2FA: skan kodu QR w aplikacji i potwierdzenie pierwszym kodem."""
     if current_user.two_factor_enabled:
         return redirect(url_for("main.dashboard"))
 
-    form = TwoFactorForm()
-    if form.validate_on_submit():
-        ok = email_code.verify(current_user, form.code.data)
-        if ok:
-            current_user.two_factor_enabled = True
-        db.session.commit()
-        if ok:
-            flash("Weryfikacja dwuetapowa jest włączona.", "success")
-            return redirect(url_for("main.dashboard"))
-        form.code.errors.append("Nieprawidłowy albo nieaktualny kod.")
+    two_factor.start_setup(current_user)
+    db.session.commit()
 
-    return (
-        render_template(
-            "two_factor_setup.html",
-            form=form,
-            send_form=SendCodeForm(),
-            code_active=email_code.is_active(current_user),
-        ),
+    form = TotpSetupForm()
+    if form.validate_on_submit():
+        codes = two_factor.confirm_setup(current_user, form.code.data)
+        db.session.commit()
+        if codes is not None:
+            mail.send_security_notice(current_user.email, "Na Twoim koncie włączono weryfikację dwuetapową.")
+            return _show_recovery_codes(codes, "Weryfikacja dwuetapowa jest włączona")
+        form.code.errors.append("Nieprawidłowy kod. Sprawdź, czy zegar w telefonie jest ustawiony automatycznie.")
+
+    response = make_response(
+        render_template("two_factor_setup.html", form=form, secret=two_factor.plain_secret(current_user)),
         400 if form.errors else 200,
     )
+    return _no_store(response)
 
 
-@bp.route("/2fa/send", methods=["POST"])
+@bp.get("/2fa/qr.svg")
 @login_required
-def two_factor_send():
-    if current_user.two_factor_enabled:
-        return redirect(url_for("main.dashboard"))
-
-    if SendCodeForm().validate_on_submit():
-        if not email_code.can_send(current_user):
-            flash("Nowy kod możesz wysłać za minutę.", "error")
-        elif email_code.issue(current_user):
-            flash(f"Wysłaliśmy kod na adres {current_user.email}.", "success")
-        else:
-            flash("Nie udało się wysłać kodu. Spróbuj ponownie za chwilę.", "error")
-        db.session.commit()
-    return redirect(url_for("account.two_factor_setup"))
+def two_factor_qr():
+    # Obrazek z naszej domeny, a nie data: URI, wiec dziala z polityka CSP "default-src 'self'".
+    if current_user.two_factor_enabled or current_user.totp_secret is None:
+        abort(404)
+    response = make_response(two_factor.qr_svg(current_user))
+    response.mimetype = "image/svg+xml"
+    return _no_store(response)
 
 
 @bp.route("/2fa/disable", methods=["GET", "POST"])
@@ -65,16 +68,46 @@ def two_factor_disable():
 
     form = DisableTwoFactorForm()
     if form.validate_on_submit():
-        if verify_password(current_user.password_hash, form.password.data):
-            current_user.two_factor_enabled = False
-            email_code.clear(current_user)
-            db.session.commit()
+        if two_factor.is_locked(current_user):
+            flash(LOCKED_MESSAGE, "error")
+            return render_template("two_factor_disable.html", form=form), 429
+        password_ok = verify_password(current_user.password_hash, form.password.data)
+        # Kod sprawdzamy tylko przy poprawnym hasle, zeby nie zuzywac kodow zapasowych.
+        code_ok = password_ok and two_factor.verify(current_user, form.code.data)
+        if code_ok:
+            two_factor.disable(current_user)
+        db.session.commit()
+        if code_ok:
+            mail.send_security_notice(current_user.email, "Na Twoim koncie wyłączono weryfikację dwuetapową.")
             flash("Weryfikacja dwuetapowa jest wyłączona.", "success")
             return redirect(url_for("main.dashboard"))
-        flash("Nieprawidłowe hasło.", "error")
+        flash("Nieprawidłowe hasło lub kod.", "error")
         return render_template("two_factor_disable.html", form=form), 401
 
     return render_template("two_factor_disable.html", form=form), 400 if form.errors else 200
+
+
+@bp.route("/2fa/recovery-codes", methods=["GET", "POST"])
+@login_required
+def recovery_codes():
+    """Nowe kody zapasowe, np. gdy stare sie skonczyly. Stare przestaja dzialac."""
+    if not current_user.two_factor_enabled:
+        return redirect(url_for("main.dashboard"))
+
+    form = RecoveryCodesForm()
+    if form.validate_on_submit():
+        if two_factor.is_locked(current_user):
+            flash(LOCKED_MESSAGE, "error")
+            return render_template("two_factor_new_codes.html", form=form), 429
+        ok = two_factor.verify(current_user, form.code.data)
+        codes = two_factor.regenerate_recovery_codes(current_user) if ok else None
+        db.session.commit()
+        if codes is not None:
+            return _show_recovery_codes(codes, "Nowe kody zapasowe")
+        flash("Nieprawidłowy kod.", "error")
+        return render_template("two_factor_new_codes.html", form=form), 401
+
+    return render_template("two_factor_new_codes.html", form=form), 400 if form.errors else 200
 
 
 @bp.route("/username", methods=["GET", "POST"])

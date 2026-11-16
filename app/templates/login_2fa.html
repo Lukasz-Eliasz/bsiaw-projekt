@@ -3,14 +3,12 @@
 {% block title %}Weryfikacja dwuetapowa{% endblock %}
 {% block content %}
     <h1>Weryfikacja dwuetapowa</h1>
-    <p>Wysłaliśmy 6-cyfrowy kod na adres {{ email }}. Kod jest ważny 10 minut.</p>
+    <p>Wpisz 6-cyfrowy kod z aplikacji uwierzytelniającej, np. Google Authenticator.</p>
     <form method="post" novalidate>
         {{ form.hidden_tag() }}
-        {{ field(form.code, autocomplete="one-time-code", inputmode="numeric", autofocus=true) }}
+        {{ field(form.code, autocomplete="one-time-code", autofocus=true) }}
         {{ form.submit() }}
     </form>
-    <form method="post" action="{{ url_for('auth.login_two_factor_resend') }}" class="secondary">
-        {{ resend_form.hidden_tag() }}
-        <p>Nie dostałeś kodu? {{ resend_form.submit(value="Wyślij nowy kod", class="link-dark") }}</p>
-    </form>
+    <p class="field-hint">Nie masz dostępu do telefonu? Wpisz jeden z kodów zapasowych
+       otrzymanych przy włączaniu weryfikacji. Każdy kod zapasowy działa tylko raz.</p>
 {% endblock %}

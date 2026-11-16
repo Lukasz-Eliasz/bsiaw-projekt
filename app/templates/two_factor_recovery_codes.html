@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Kody zapasowe{% endblock %}
+{% block content %}
+    <h1>{{ title }}</h1>
+    <p>Zapisz poniższe kody zapasowe w bezpiecznym miejscu, np. w menedżerze haseł.
+       Każdy z nich zastępuje jeden raz kod z aplikacji, gdy nie masz dostępu do telefonu.</p>
+    <p class="flash info">Kody widzisz tylko teraz. Po opuszczeniu tej strony nie da się ich
+       ponownie wyświetlić, można jedynie wygenerować nowe.</p>
+    <ul class="recovery-codes">
+        {% for code in codes %}
+            <li><code>{{ code }}</code></li>
+        {% endfor %}
+    </ul>
+    <a class="btn btn-primary" href="{{ url_for('main.dashboard') }}">Zapisałem kody</a>
+{% endblock %}

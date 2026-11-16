@@ -19,6 +19,7 @@ def make_config(**overrides) -> dict:
         "SESSION_COOKIE_HTTPONLY": True,
         "SESSION_COOKIE_SAMESITE": "Lax",
         "APP_BASE_URL": "http://localhost:8080",
+        "TWO_FACTOR_KEY": "uVJ4cbbdwqP6mF3Rk-2V4m5JxWzI1rgLq5S0bJ6zg1E=",
     }
     config.update(overrides)
     return config

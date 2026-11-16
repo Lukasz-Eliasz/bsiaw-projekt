@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from flask_login import UserMixin
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .extensions import db, login_manager
@@ -26,17 +26,19 @@ class User(UserMixin, db.Model):
         Integer, default=0, server_default="0", nullable=False
     )
 
-    # Weryfikacja dwuetapowa kodem wysylanym e-mailem.
+    # Weryfikacja dwuetapowa kodami TOTP z aplikacji (np. Google Authenticator).
     two_factor_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )
-    # Aktualny kod jest przechowywany tylko jako HMAC-SHA256, nigdy otwartym tekstem.
-    two_factor_code_hash: Mapped[str | None] = mapped_column(String(64))
-    two_factor_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    two_factor_code_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Sekret TOTP zaszyfrowany kluczem TWO_FACTOR_KEY (Fernet: AES-128-CBC + HMAC-SHA256).
+    # Ustawiony juz w trakcie wlaczania, ale dziala dopiero, gdy two_factor_enabled = true.
+    totp_secret: Mapped[str | None] = mapped_column(String(255))
+    # Numer 30-sekundowego okna ostatnio uzytego kodu: ten sam kod nie zadziala drugi raz.
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
     two_factor_failed_attempts: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )
+    two_factor_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     def get_id(self) -> str:
         # Identyfikator w ciasteczku sesji zawiera wersje sesji.
@@ -58,6 +60,23 @@ class PasswordResetToken(db.Model):
     # W bazie jest tylko skrot SHA-256 tokenu; sam token zna wylacznie odbiorca linku.
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class RecoveryCode(db.Model):
+    """Jednorazowe kody zapasowe 2FA, na wypadek utraty telefonu."""
+
+    __tablename__ = "two_factor_recovery_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # Tylko skrot HMAC-SHA256; sam kod widzi uzytkownik raz, przy generowaniu.
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

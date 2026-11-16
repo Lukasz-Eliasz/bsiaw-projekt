@@ -34,6 +34,10 @@ def from_environment() -> dict:
         # Adres strony uzywany w linkach do resetu hasla. Nie budujemy go z naglowka Host,
         # bo atakujacy moglby go podmienic i przechwycic token (password reset poisoning).
         "APP_BASE_URL": os.environ.get("APP_BASE_URL", "http://localhost:8080").rstrip("/"),
+        # Klucz do szyfrowania sekretow TOTP i skrotow kodow zapasowych (klucz Fernet).
+        # Wygenerujesz go poleceniem:
+        # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+        "TWO_FACTOR_KEY": os.environ["TWO_FACTOR_KEY"],
         # Wysylka e-maili. Puste SMTP_HOST: wiadomosci trafiaja do logow serwera.
         "SMTP_HOST": os.environ.get("SMTP_HOST", ""),
         "SMTP_PORT": int(os.environ.get("SMTP_PORT") or "587"),

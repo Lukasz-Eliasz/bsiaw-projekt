@@ -118,3 +118,55 @@ def test_walidacja_nowego_hasla(app, client, sent):
     response = client.post(token_path(sent), data={"password": "krotkie", "confirm": "krotkie"})
     assert response.status_code == 400
     assert first_user(app).session_version == 0
+
+
+# --- Konto z wlaczonym 2FA -----------------------------------------------
+
+def setup_2fa_and_request_reset(app, client, sent):
+    from .test_two_factor import code, user_with_2fa
+
+    recovery = user_with_2fa(app, client)
+    request_reset(client)
+    return token_path(sent), recovery, code
+
+
+def test_reset_z_2fa_wymaga_kodu(app, client, sent):
+    path, recovery, code = setup_2fa_and_request_reset(app, client, sent)
+    assert "kod z aplikacji" in client.get(path).text
+
+    # Bez kodu formularz nie przechodzi, a haslo sie nie zmienia.
+    response = client.post(path, data={"password": NEW_PASSWORD, "confirm": NEW_PASSWORD})
+    assert response.status_code == 400
+    assert login(client, password=NEW_PASSWORD).status_code == 401
+
+
+def test_reset_z_2fa_blednym_kodem(app, client, sent):
+    path, recovery, code = setup_2fa_and_request_reset(app, client, sent)
+    response = client.post(path, data={"password": NEW_PASSWORD, "confirm": NEW_PASSWORD, "code": "000000"})
+    assert response.status_code == 401
+    assert first_user(app).two_factor_failed_attempts == 1
+    # Token nadal dziala, mozna poprawic kod.
+    assert client.get(path).status_code == 200
+
+
+def test_reset_z_2fa_kodem_z_aplikacji(app, client, sent):
+    path, recovery, code = setup_2fa_and_request_reset(app, client, sent)
+    response = client.post(path, data={"password": NEW_PASSWORD, "confirm": NEW_PASSWORD, "code": code(app, 1)})
+    assert response.status_code == 302
+    assert login(client, password=NEW_PASSWORD).headers["Location"] == "/login/2fa"
+
+
+def test_reset_z_2fa_kodem_zapasowym(app, client, sent):
+    path, recovery, code = setup_2fa_and_request_reset(app, client, sent)
+    response = client.post(path, data={"password": NEW_PASSWORD, "confirm": NEW_PASSWORD, "code": recovery[0]})
+    assert response.status_code == 302
+    assert login(client, password=NEW_PASSWORD).status_code == 302
+
+
+def test_powiadomienie_o_zmianie_hasla(client, sent, monkeypatch):
+    notices = []
+    monkeypatch.setattr("app.mail.send_security_notice", lambda email, what: notices.append((email, what)) or True)
+    register(client)
+    request_reset(client)
+    client.post(token_path(sent), data={"password": NEW_PASSWORD, "confirm": NEW_PASSWORD})
+    assert notices == [("jan@example.com", "Hasło do Twojego konta zostało zmienione.")]

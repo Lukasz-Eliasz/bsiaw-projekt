@@ -41,10 +41,14 @@
                 {% endif %}
             </div>
             {% if current_user.two_factor_enabled %}
-                <p class="tile-text">Przy logowaniu oprócz hasła podajesz kod wysłany na Twój adres e-mail.</p>
-                <a class="btn btn-secondary btn-small" href="{{ url_for('account.two_factor_disable') }}">Wyłącz</a>
+                <p class="tile-text">Przy logowaniu oprócz hasła podajesz kod z aplikacji w telefonie.
+                   Pozostałe kody zapasowe: {{ recovery_codes_left }} z 10.</p>
+                <div class="tile-actions">
+                    <a class="btn btn-secondary btn-small" href="{{ url_for('account.recovery_codes') }}">Nowe kody zapasowe</a>
+                    <a class="btn btn-secondary btn-small" href="{{ url_for('account.two_factor_disable') }}">Wyłącz</a>
+                </div>
             {% else %}
-                <p class="tile-text">Włącz, żeby przy logowaniu oprócz hasła podawać kod wysłany na Twój adres e-mail. Samo hasło nie wystarczy wtedy do przejęcia konta.</p>
+                <p class="tile-text">Włącz, żeby przy logowaniu oprócz hasła podawać kod z aplikacji w telefonie (np. Google Authenticator). Samo hasło nie wystarczy wtedy do przejęcia konta.</p>
                 <a class="btn btn-primary btn-small" href="{{ url_for('account.two_factor_setup') }}">Włącz</a>
             {% endif %}
         </section>

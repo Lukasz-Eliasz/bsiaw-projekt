@@ -467,3 +467,12 @@ dd { margin: 0; }
 ol { padding-left: 20px; }
 form.secondary { margin-top: 16px; }
 input.link-dark { background: none; border: none; padding: 0; color: var(--text); text-decoration: underline; cursor: pointer; font: inherit; }
+
+/* Weryfikacja dwuetapowa: kod QR, klucz do recznego wpisania i kody zapasowe */
+ol.steps { padding-left: 20px; }
+ol.steps li { margin-bottom: 12px; }
+img.qr { display: block; margin: 12px 0 8px; padding: 8px; background: #fff; border: 1px solid var(--border); border-radius: 6px; }
+code.secret { display: inline-block; font-size: 0.95rem; letter-spacing: 0.04em; word-break: break-all; }
+ul.recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; padding: 16px 20px; margin: 16px 0 24px; list-style: none; background: var(--surface-warm); border-radius: 6px; }
+ul.recovery-codes code { font-size: 1.05rem; letter-spacing: 0.06em; }
+.tile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
