@@ -17,5 +17,9 @@ COPY wsgi.py .
 RUN useradd --system --no-create-home appuser
 USER appuser
 
+# Liczba procesow Gunicorna; w Azure mozna ja zmienic zmienna WEB_CONCURRENCY
+# bez przebudowy obrazu (np. przy wiekszym planie App Service).
+ENV WEB_CONCURRENCY=2
+
 EXPOSE 8000
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "wsgi:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "wsgi:app"]

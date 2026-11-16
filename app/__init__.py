@@ -2,7 +2,6 @@ import logging
 
 from cryptography.fernet import Fernet
 from flask import Flask
-from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import config
 from .extensions import csrf, db, login_manager, migrate
@@ -10,15 +9,17 @@ from .extensions import csrf, db, login_manager, migrate
 
 def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__)
-    app.config.setdefault("MAX_CONTENT_LENGTH", 64 * 1024)  # Limit rozmiaru zadania: 64 KB
-    app.config.setdefault("FORUM_RATE_LIMIT_MAX", 5)  # Maks. 5 wpisow w oknie czasowym
-    app.config.setdefault("FORUM_RATE_LIMIT_WINDOW", 60)  # Okno czasowe: 60 sekund
+    # Limit rozmiaru zadania: 64 KB. Zwykle przypisanie, bo Flask ma ten klucz
+    # w konfiguracji domyslnej (None) i setdefault niczego by nie zmienil.
+    app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+    app.config["FORUM_RATE_LIMIT_MAX"] = 5  # Maks. 5 wpisow w oknie czasowym
+    app.config["FORUM_RATE_LIMIT_WINDOW"] = 60  # Okno czasowe: 60 sekund
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600  # pliki statyczne w cache przez godzine
+    app.config["HSTS_SECONDS"] = 31536000  # HSTS: rok
+    app.config["FRONT_DOOR_ID"] = ""
     app.config.from_mapping(test_config if test_config is not None else config.from_environment())
     # Zly klucz 2FA wykrywamy przy starcie, a nie dopiero przy pierwszym logowaniu.
     Fernet(app.config["TWO_FACTOR_KEY"])
-
-    # Aplikacja stoi za Nginx: ufamy naglowkom X-Forwarded-* z jednego proxy.
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     app.logger.setLevel(logging.INFO)
 
@@ -31,6 +32,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     from .dates import register_date_filters
     from .errors import register_error_handlers
     from .forms import LogoutForm
+    from .proxy import configure_proxy
+    from .security_headers import register_security_headers
+    from .telemetry import init_telemetry
 
     app.register_blueprint(main.bp)
     app.register_blueprint(auth.bp)
@@ -38,9 +42,15 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(forum.bp)
     register_error_handlers(app)
     register_date_filters(app)
+    register_security_headers(app)
 
     @app.context_processor
     def inject_logout_form():
-        return {"logout_form": LogoutForm()}
+        # formdata=None: formularz w naglowku strony nie czyta tresci zadania (np. przy bledzie 413).
+        return {"logout_form": LogoutForm(formdata=None)}
 
+    # Kolejnosc ma znaczenie: telemetria widzi zadanie juz po ustaleniu prawdziwego
+    # adresu klienta, a zadania odrzucone przez proxy.py nie docieraja do aplikacji.
+    init_telemetry(app)
+    configure_proxy(app)
     return app

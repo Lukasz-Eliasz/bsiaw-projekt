@@ -1,0 +1,23 @@
+-- Tworzy konto aplikacji z ograniczonymi uprawnieniami, zeby Flask nie laczyl sie
+-- z baza jako administrator. Konto moze czytac i zmieniac dane, ale nie strukture bazy.
+--
+-- Uzywane w dwoch miejscach:
+--  * lokalnie: wywoluje go 01-app-user.sh przy pierwszym starcie kontenera bazy,
+--  * w Azure: uruchamiasz go raz, recznie, z konta administratora serwera (opis w README).
+--
+-- Rozszerzenie .psql (a nie .sql), zeby obraz postgres nie uruchamial go sam,
+-- bez zmiennych app_user i app_password.
+--
+-- WAZNE: ALTER DEFAULT PRIVILEGES dotyczy tabel tworzonych przez konto, ktore uruchamia
+-- ten skrypt. Migracje musza wiec dzialac z tego samego konta administratora.
+
+CREATE ROLE :"app_user" LOGIN PASSWORD :'app_password';
+GRANT CONNECT ON DATABASE :"DBNAME" TO :"app_user";
+GRANT USAGE ON SCHEMA public TO :"app_user";
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app_user";
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+    GRANT USAGE, SELECT ON SEQUENCES TO :"app_user";
+-- Gdyby tabele juz istnialy (skrypt uruchomiony po migracjach), prawa do nich tez.
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app_user";
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app_user";

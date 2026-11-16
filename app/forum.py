@@ -4,6 +4,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
+from . import audit
 from .extensions import db
 from .forms import RECIPE_CATEGORIES, CommentForm, DeleteActionForm, RecipeForm
 from .models import Recipe, RecipeComment
@@ -52,7 +53,10 @@ def _is_rate_limited(user_id: int) -> bool:
 
     timestamps = [_ensure_utc(ts) for ts in (*recent_recipes, *recent_comments) if ts is not None]
     recent_count = sum(1 for ts in timestamps if (now - ts).total_seconds() < window_seconds)
-    return recent_count >= max_posts
+    if recent_count >= max_posts:
+        audit.warning("forum_rate_limited", user_id=user_id, limit=max_posts, window_seconds=window_seconds)
+        return True
+    return False
 
 
 @bp.route("/", methods=["GET", "POST"])

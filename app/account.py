@@ -2,7 +2,7 @@ from flask import Blueprint, abort, flash, make_response, redirect, render_templ
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
-from . import mail, two_factor
+from . import audit, mail, two_factor
 from .extensions import db
 from .forms import DisableTwoFactorForm, RecoveryCodesForm, TotpSetupForm, UsernameForm
 from .security import verify_password
@@ -38,6 +38,7 @@ def two_factor_setup():
         codes = two_factor.confirm_setup(current_user, form.code.data)
         db.session.commit()
         if codes is not None:
+            audit.security_event("two_factor_enabled", user_id=current_user.id)
             mail.send_security_notice(current_user.email, "Na Twoim koncie włączono weryfikację dwuetapową.")
             return _show_recovery_codes(codes, "Weryfikacja dwuetapowa jest włączona")
         form.code.errors.append("Nieprawidłowy kod. Sprawdź, czy zegar w telefonie jest ustawiony automatycznie.")
@@ -77,7 +78,10 @@ def two_factor_disable():
         if code_ok:
             two_factor.disable(current_user)
         db.session.commit()
+        if not password_ok:
+            audit.warning("two_factor_disable_bad_password", user_id=current_user.id)
         if code_ok:
+            audit.security_event("two_factor_disabled", user_id=current_user.id)
             mail.send_security_notice(current_user.email, "Na Twoim koncie wyłączono weryfikację dwuetapową.")
             flash("Weryfikacja dwuetapowa jest wyłączona.", "success")
             return redirect(url_for("main.dashboard"))
@@ -103,6 +107,7 @@ def recovery_codes():
         codes = two_factor.regenerate_recovery_codes(current_user) if ok else None
         db.session.commit()
         if codes is not None:
+            audit.security_event("recovery_codes_regenerated", user_id=current_user.id)
             return _show_recovery_codes(codes, "Nowe kody zapasowe")
         flash("Nieprawidłowy kod.", "error")
         return render_template("two_factor_new_codes.html", form=form), 401
