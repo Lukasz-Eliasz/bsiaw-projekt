@@ -131,6 +131,28 @@ Od tej chwili logowanie wymaga hasła i 6-cyfrowego kodu z aplikacji, który zmi
 co 30 sekund. Bez telefonu można użyć jednego z kodów zapasowych; każdy działa raz.
 Nowe kody zapasowe (unieważniające stare) wygenerujesz na stronie konta.
 
+## Podgląd bazy danych
+
+Baza nie ma wystawionego portu. Szybki podgląd z konsoli maszyny wirtualnej:
+
+```bash
+docker compose exec db psql -U bsiaw_admin -d bsiaw
+```
+
+Żeby oglądać bazę w PyCharmie (okno **Database**), uruchom na maszynie wirtualnej
+przekaźnik, który udostępnia bazę tylko lokalnie na `127.0.0.1:5433`:
+
+```bash
+docker compose --profile db-access up -d db-access   # start
+docker compose stop db-access                         # stop po pracy
+```
+
+W PyCharmie: **Database → + → Data Source → PostgreSQL**, w zakładce *General*
+host `localhost`, port `5433`, baza `bsiaw`, użytkownik `bsiaw_app` i hasło
+`APP_DB_PASSWORD` z `.env`, a w zakładce *SSH/SSL* włącz **Use SSH tunnel**
+z danymi logowania do maszyny wirtualnej (tymi samymi co w PuTTY). W zakładce
+*Options* zaznacz **Read-only**, żeby przypadkiem nie zmienić danych.
+
 ## Testy
 
 Testy korzystają z bazy SQLite w pamięci, więc nie wymagają Dockera ani PostgreSQL.
