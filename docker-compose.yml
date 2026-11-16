@@ -64,6 +64,24 @@ services:
       - frontend
     # Brak sekcji "ports": do aplikacji prowadzi tylko Nginx.
 
+  # Tylko do podgladu bazy z PyCharma przez tunel SSH. Domyslnie NIE startuje
+  # (profil "db-access"); uruchamiasz go recznie i zatrzymujesz po pracy.
+  # Port jest dostepny wylacznie na 127.0.0.1 maszyny wirtualnej, nie w sieci.
+  # Sama baza zostaje w izolowanej sieci "backend": przekaznik socat przyjmuje
+  # polaczenia na 127.0.0.1:5433 i przekazuje je do bazy.
+  db-access:
+    image: alpine/socat:1.8.0.3
+    profiles: ["db-access"]
+    command: ["TCP-LISTEN:5432,fork,reuseaddr", "TCP-CONNECT:db:5432"]
+    ports:
+      - "127.0.0.1:5433:5432"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+      - db-access
+
   nginx:
     image: nginx:stable
     restart: unless-stopped
@@ -78,6 +96,7 @@ services:
 
 networks:
   frontend:
+  db-access:   # tylko dla przekaznika db-access, potrzebna do wystawienia portu
   backend:
     internal: true   # siec bez wyjscia na zewnatrz
 
