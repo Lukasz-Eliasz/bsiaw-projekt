@@ -195,33 +195,56 @@ class ForgotPasswordForm(FlaskForm):
     submit = SubmitField("Wyślij link do zmiany hasła")
 
 
+def _two_factor_code_field():
+    """Kod z aplikacji (6 cyfr) albo kod zapasowy (np. ABCDE-23456)."""
+    return StringField(
+        "Kod z aplikacji lub kod zapasowy",
+        validators=[
+            DataRequired(message="Podaj kod."),
+            Length(max=20, message="Kod jest za długi."),
+            Regexp(r"^[A-Za-z0-9\s-]+$", message="Kod może zawierać tylko cyfry, litery i myślnik."),
+        ],
+    )
+
+
 class ResetPasswordForm(FlaskForm):
     password, confirm = _new_password_fields()
     submit = SubmitField("Ustaw nowe hasło")
 
 
+class ResetPasswordTwoFactorForm(ResetPasswordForm):
+    """Reset hasla konta z wlaczonym 2FA: sam dostep do skrzynki nie wystarcza."""
+
+    code = _two_factor_code_field()
+
+
 class TwoFactorForm(FlaskForm):
+    code = _two_factor_code_field()
+    submit = SubmitField("Potwierdź")
+
+
+class TotpSetupForm(FlaskForm):
     code = StringField(
-        "Kod z e-maila",
+        "Kod z aplikacji",
         validators=[
             DataRequired(message="Podaj kod."),
             Regexp(r"^\s*\d{3}\s?\d{3}\s*$", message="Kod składa się z 6 cyfr."),
         ],
     )
-    submit = SubmitField("Potwierdź")
-
-
-class SendCodeForm(FlaskForm):
-    """Pusty formularz: wyslanie kodu idzie metoda POST z tokenem CSRF."""
-
-    submit = SubmitField("Wyślij kod")
+    submit = SubmitField("Włącz")
 
 
 class DisableTwoFactorForm(FlaskForm):
     password = PasswordField(
         "Hasło", validators=[DataRequired(message="Podaj hasło."), Length(max=PASSWORD_MAX)]
     )
+    code = _two_factor_code_field()
     submit = SubmitField("Wyłącz weryfikację dwuetapową")
+
+
+class RecoveryCodesForm(FlaskForm):
+    code = _two_factor_code_field()
+    submit = SubmitField("Wygeneruj nowe kody")
 
 
 class RecipeForm(FlaskForm):

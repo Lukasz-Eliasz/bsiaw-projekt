@@ -12,7 +12,8 @@ tylko dla zalogowanych użytkowników.
 | Baza danych | PostgreSQL 17 |
 | ORM i migracje | SQLAlchemy, Alembic |
 | Uwierzytelnianie | Flask-Login, hasła hashowane Argon2id |
-| Weryfikacja dwuetapowa | Jednorazowy kod wysyłany e-mailem |
+| Weryfikacja dwuetapowa | TOTP (pyotp), kody QR, kody zapasowe |
+| Szyfrowanie sekretów 2FA | cryptography (Fernet) |
 | Formularze | Flask-WTF |
 | Serwer | Gunicorn za Nginx |
 | Uruchamianie | Docker Compose |
@@ -36,7 +37,8 @@ Wymagany jest Docker z Docker Compose.
    cp .env.example .env
    ```
 
-   Losową wartość wygenerujesz poleceniem `openssl rand -hex 32`.
+   Losową wartość wygenerujesz poleceniem `openssl rand -hex 32`, a klucz
+   `TWO_FACTOR_KEY` poleceniem `openssl rand -base64 32 | tr '+/' '-_'`.
    Pliku `.env` nie commitujemy.
 
 3. Zbuduj i uruchom kontenery:
@@ -58,26 +60,55 @@ Tabele w bazie tworzą się same przy starcie.
 | `/login` | Logowanie |
 | `/dashboard` | Panel użytkownika, tylko po zalogowaniu |
 | `/logout` | Wylogowanie |
-| `/login/2fa` | Drugi krok logowania: kod z e-maila |
+| `/login/2fa` | Drugi krok logowania: kod z aplikacji lub kod zapasowy |
 | `/forgot-password` | Prośba o link do zmiany hasła |
 | `/reset-password/<token>` | Ustawienie nowego hasła |
 | `/account/2fa/setup` | Włączenie weryfikacji dwuetapowej |
 | `/account/2fa/disable` | Wyłączenie weryfikacji dwuetapowej |
+| `/account/2fa/recovery-codes` | Nowe kody zapasowe |
 | `/health` | Stan połączenia z bazą |
 
 ## Wiadomości e-mail
 
-Aplikacja wysyła e-mailem kody weryfikacyjne i linki do zmiany hasła.
-Domyślnie, gdy w `.env` nie ma ustawień SMTP, wiadomości trafiają do logów
-aplikacji, gdzie można je odczytać poleceniem:
+Aplikacja wysyła e-mailem linki do zmiany hasła oraz powiadomienia o zmianie hasła
+i o włączeniu lub wyłączeniu weryfikacji dwuetapowej. Domyślnie, gdy w `.env` nie ma
+ustawień SMTP, wiadomości trafiają do logów aplikacji:
 
 ```bash
 docker compose logs app | grep "E-MAIL"
 ```
 
-Żeby wysyłać prawdziwe e-maile, uzupełnij w `.env` zmienne `SMTP_HOST`, `SMTP_PORT`,
-`SMTP_USER`, `SMTP_PASSWORD` i `MAIL_FROM`, a potem uruchom `docker compose up -d`.
-Połączenie z serwerem pocztowym jest szyfrowane przez STARTTLS.
+Żeby wysyłać prawdziwe e-maile, uzupełnij w `.env` zmienne `SMTP_*` i `MAIL_FROM`,
+a potem uruchom `docker compose up -d`. Połączenie z serwerem pocztowym jest
+szyfrowane przez STARTTLS.
+
+### Azure Communication Services
+
+W chmurze używamy usługi Azure Communication Services Email (płatność za wysłane
+wiadomości, bez abonamentu). Konfiguracja w portalu Azure:
+
+1. Utwórz zasób **Email Communication Services** i dodaj w nim domenę
+   **Azure Managed Domain** (adres nadawcy `DoNotReply@<identyfikator>.azurecomm.net`).
+   Domena zarządzana przez Azure ma niskie limity wysyłki, wystarczające do testów;
+   po zakupie domeny można podłączyć własną.
+2. Utwórz zasób **Communication Services** i w zakładce *Email → Domains*
+   połącz go z domeną z kroku 1.
+3. W Microsoft Entra ID zarejestruj aplikację (*App registrations*) i utwórz dla niej
+   sekret klienta.
+4. W zasobie Communication Services nadaj tej aplikacji rolę z uprawnieniami
+   do wysyłki e-maili (*Access control (IAM)*).
+5. Ustaw zmienne:
+
+   | Zmienna | Wartość |
+   |---|---|
+   | `SMTP_HOST` | `smtp.azurecomm.net` |
+   | `SMTP_PORT` | `587` |
+   | `SMTP_USER` | `<nazwa zasobu ACS>.<Application ID>.<Tenant ID>` |
+   | `SMTP_PASSWORD` | sekret klienta z kroku 3 |
+   | `MAIL_FROM` | adres nadawcy z kroku 1 |
+
+   W Azure App Service `SMTP_PASSWORD` nie jest wpisywany wprost, tylko pobierany
+   z Key Vault.
 
 ## Reset hasła
 
@@ -85,11 +116,20 @@ Na stronie logowania kliknij „Nie pamiętasz hasła?" i podaj adres e-mail kon
 Link do zmiany hasła jest jednorazowy i ważny 15 minut. Adres strony w linku
 pochodzi ze zmiennej `APP_BASE_URL` w pliku `.env`.
 
+Jeśli konto ma włączoną weryfikację dwuetapową, oprócz nowego hasła trzeba podać
+kod z aplikacji albo kod zapasowy. Samo przejęcie skrzynki e-mail nie wystarcza
+więc do przejęcia konta.
+
 ## Weryfikacja dwuetapowa
 
-Po zalogowaniu w panelu użytkownika kliknij „Włącz", a potem „Wyślij kod"
-i wpisz kod z e-maila. Od tej chwili logowanie wymaga hasła i 6-cyfrowego kodu
-wysyłanego przy każdym logowaniu na adres konta.
+1. Po zalogowaniu wejdź w zakładkę **Konto** i w kafelku „Bezpieczeństwo” kliknij „Włącz”.
+2. Zeskanuj kod QR aplikacją uwierzytelniającą (np. Google Authenticator,
+   Microsoft Authenticator) i wpisz kod, który pokazuje.
+3. Zapisz 10 kodów zapasowych. Aplikacja pokazuje je tylko raz.
+
+Od tej chwili logowanie wymaga hasła i 6-cyfrowego kodu z aplikacji, który zmienia się
+co 30 sekund. Bez telefonu można użyć jednego z kodów zapasowych; każdy działa raz.
+Nowe kody zapasowe (unieważniające stare) wygenerujesz na stronie konta.
 
 ## Testy
 
@@ -115,7 +155,7 @@ app/
   forms.py        formularze i walidacja
   auth.py         rejestracja, logowanie, wylogowanie, reset hasła
   account.py      włączanie i wyłączanie weryfikacji dwuetapowej
-  email_code.py   kody weryfikacyjne wysyłane e-mailem
+  two_factor.py   weryfikacja dwuetapowa: TOTP, kod QR, kody zapasowe
   password_reset.py  tokeny resetu hasła
   mail.py         wysyłka e-maili przez SMTP albo do logów serwera
   main.py         strona główna, panel, /health
@@ -145,10 +185,19 @@ nginx/            konfiguracja reverse proxy
 - Link do resetu jest budowany z adresu w konfiguracji, a nie z nagłówka `Host`,
   co chroni przed przechwyceniem tokenu przez podmieniony nagłówek.
 - Zmiana hasła wylogowuje użytkownika ze wszystkich urządzeń.
-- Kod weryfikacji dwuetapowej jest losowy, jednorazowy i ważny 10 minut.
-  W bazie przechowywany jest tylko jego skrót HMAC-SHA256, nowy kod unieważnia
-  poprzedni, a po 5 błędnych próbach kod przestaje działać.
-- Nowy kod można wysłać najwcześniej po minucie od poprzedniego.
-- Włączenie weryfikacji dwuetapowej wymaga kodu z e-maila, a wyłączenie hasła.
+- Weryfikacja dwuetapowa używa kodów TOTP (RFC 6238). Sekret TOTP ma 160 bitów
+  losowości i jest przechowywany w bazie w postaci zaszyfrowanej kluczem
+  `TWO_FACTOR_KEY` (Fernet), więc wyciek bazy lub kopii zapasowej go nie ujawnia.
+- Każdy kod TOTP działa tylko raz: aplikacja zapamiętuje numer ostatnio użytego
+  30-sekundowego okna. Akceptowane jest okno bieżące oraz po jednym sąsiednim,
+  żeby niewielka różnica zegara w telefonie nie blokowała logowania.
+- Po 5 błędnych kodach z rzędu drugi krok jest blokowany na 15 minut. Licznik jest
+  wspólny dla logowania, resetu hasła, wyłączania 2FA i generowania kodów zapasowych.
+- Kody zapasowe mają ok. 49 bitów losowości, są jednorazowe, a w bazie przechowywane
+  są tylko ich skróty HMAC-SHA256.
+- Strony z kodem QR i kodami zapasowymi mają nagłówek `Cache-Control: no-store`.
+  Kod QR jest obrazkiem z naszej domeny, więc działa z polityką CSP `default-src 'self'`.
+- Wyłączenie weryfikacji dwuetapowej wymaga hasła i kodu.
+- O zmianie hasła oraz włączeniu i wyłączeniu 2FA właściciel konta dostaje e-mail.
 - Baza i aplikacja nie mają wystawionych portów; na zewnątrz dostępny jest tylko Nginx.
 - Szczegóły błędów trafiają do logów serwera, a użytkownik widzi ogólny komunikat.

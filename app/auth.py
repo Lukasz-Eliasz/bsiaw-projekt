@@ -6,9 +6,16 @@ from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from . import email_code, mail, password_reset
+from . import mail, password_reset, two_factor
 from .extensions import db
-from .forms import ForgotPasswordForm, LoginForm, RegisterForm, ResetPasswordForm, SendCodeForm, TwoFactorForm
+from .forms import (
+    ForgotPasswordForm,
+    LoginForm,
+    RegisterForm,
+    ResetPasswordForm,
+    ResetPasswordTwoFactorForm,
+    TwoFactorForm,
+)
 from .models import User
 from .security import hash_password, needs_rehash, verify_password
 from .timeutil import utcnow
@@ -17,7 +24,8 @@ from .usernames import TAKEN_MESSAGE, username_taken
 bp = Blueprint("auth", __name__)
 
 # Ile czasu uzytkownik ma na drugi krok logowania po podaniu poprawnego hasla.
-TWO_FACTOR_WINDOW_SECONDS = 600
+TWO_FACTOR_WINDOW_SECONDS = 300
+LOCKED_MESSAGE = "Zbyt wiele błędnych kodów. Spróbuj ponownie za 15 minut."
 
 
 def _safe_next(target: str | None) -> str | None:
@@ -88,12 +96,7 @@ def login():
             next_url = _safe_next(request.args.get("next"))
             if user.two_factor_enabled:
                 # Haslo jest poprawne, ale sesja zalogowanego uzytkownika powstanie
-                # dopiero po podaniu kodu z e-maila.
-                if not email_code.is_active(user) or email_code.can_send(user):
-                    sent = email_code.issue(user)
-                    db.session.commit()
-                    if not sent:
-                        flash("Nie udało się wysłać kodu. Spróbuj wysłać go ponownie.", "error")
+                # dopiero po podaniu kodu z aplikacji.
                 session.clear()
                 session["2fa_user"] = user.get_id()
                 session["2fa_deadline"] = time.time() + TWO_FACTOR_WINDOW_SECONDS
@@ -134,38 +137,18 @@ def login_two_factor():
 
     form = TwoFactorForm()
     if form.validate_on_submit():
-        if not email_code.is_active(user):
-            form.code.errors.append("Kod wygasł albo został unieważniony. Wyślij nowy kod.")
-            return render_template("login_2fa.html", form=form, resend_form=SendCodeForm(), email=user.email), 401
-
-        ok = email_code.verify(user, form.code.data)
-        db.session.commit()   # zapis licznika bledow albo usuniecie zuzytego kodu
+        if two_factor.is_locked(user):
+            return _restart_login(LOCKED_MESSAGE, "error")
+        ok = two_factor.verify(user, form.code.data)
+        db.session.commit()   # zapis numeru uzytego kodu albo licznika bledow
         if ok:
             return _start_session(user, session.get("2fa_next"))
-        if not email_code.is_active(user):
-            return _restart_login("Zbyt wiele błędnych kodów. Zaloguj się ponownie.", "error")
+        if two_factor.is_locked(user):
+            return _restart_login(LOCKED_MESSAGE, "error")
         form.code.errors.append("Nieprawidłowy kod.")
-        return render_template("login_2fa.html", form=form, resend_form=SendCodeForm(), email=user.email), 401
+        return render_template("login_2fa.html", form=form), 401
 
-    status = 400 if form.errors else 200
-    return render_template("login_2fa.html", form=form, resend_form=SendCodeForm(), email=user.email), status
-
-
-@bp.route("/login/2fa/resend", methods=["POST"])
-def login_two_factor_resend():
-    user = _pending_two_factor_user()
-    if user is None:
-        return _restart_login("Zaloguj się ponownie.")
-
-    if SendCodeForm().validate_on_submit():
-        if not email_code.can_send(user):
-            flash("Nowy kod możesz wysłać za minutę.", "error")
-        elif email_code.issue(user):
-            flash("Wysłaliśmy nowy kod.", "success")
-        else:
-            flash("Nie udało się wysłać kodu. Spróbuj ponownie za chwilę.", "error")
-        db.session.commit()
-    return redirect(url_for("auth.login_two_factor"))
+    return render_template("login_2fa.html", form=form), 400 if form.errors else 200
 
 
 @bp.route("/logout", methods=["POST"])
@@ -205,16 +188,29 @@ def reset_password(token: str):
         flash("Link do zmiany hasła jest nieprawidłowy, został już użyty albo wygasł.", "error")
         return redirect(url_for("auth.forgot_password"))
 
-    form = ResetPasswordForm()
+    user = db.session.get(User, record.user_id)
+    # Przy wlaczonym 2FA sam link z e-maila nie wystarcza: przejecie skrzynki
+    # nie moze dawac przejecia konta.
+    needs_code = user.two_factor_enabled
+    form = ResetPasswordTwoFactorForm() if needs_code else ResetPasswordForm()
     if form.validate_on_submit():
-        user = db.session.get(User, record.user_id)
+        if needs_code:
+            if two_factor.is_locked(user):
+                flash(LOCKED_MESSAGE, "error")
+                return render_template("reset_password.html", form=form, needs_code=True), 429
+            ok = two_factor.verify(user, form.code.data)
+            if not ok:
+                db.session.commit()   # licznik bledow; token pozostaje wazny
+                form.code.errors.append("Nieprawidłowy kod.")
+                return render_template("reset_password.html", form=form, needs_code=True), 401
         user.password_hash = hash_password(form.password.data)
         # Wylogowanie ze wszystkich urzadzen: stare ciasteczka sesji przestaja dzialac.
         user.session_version += 1
         record.used_at = utcnow()
         db.session.commit()
         session.clear()
+        mail.send_security_notice(user.email, "Hasło do Twojego konta zostało zmienione.")
         flash("Hasło zostało zmienione. Zaloguj się nowym hasłem.", "success")
         return redirect(url_for("auth.login"))
 
-    return render_template("reset_password.html", form=form), 400 if form.errors else 200
+    return render_template("reset_password.html", form=form, needs_code=needs_code), 400 if form.errors else 200

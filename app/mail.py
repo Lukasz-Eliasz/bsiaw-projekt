@@ -44,12 +44,13 @@ def send_password_reset(email: str, link: str) -> bool:
     )
 
 
-def send_two_factor_code(email: str, code: str) -> bool:
+def send_security_notice(email: str, what: str) -> bool:
+    """Powiadomienie o zmianie zabezpieczen konta. Wlasciciel dowie sie, jesli to nie on."""
     return _send(
         email,
-        "Kod weryfikacyjny",
-        f"Twój kod weryfikacyjny: {code}\n\n"
-        "Kod jest ważny 10 minut. Nikomu go nie przekazuj.\n"
-        "Jeśli to nie Ty próbujesz się zalogować, zmień hasło.",
-        f"Kod weryfikacyjny: {code}",
+        "Zmiana zabezpieczeń konta",
+        f"{what}\n\n"
+        "Jeśli to Ty, nic nie musisz robić.\n"
+        "Jeśli to nie Ty, natychmiast zmień hasło przez opcję „Nie pamiętasz hasła?” na stronie logowania.",
+        f"Powiadomienie: {what}",
     )

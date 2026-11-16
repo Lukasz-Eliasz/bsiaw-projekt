@@ -2,6 +2,7 @@ from flask import Blueprint, current_app, jsonify, render_template
 from flask_login import current_user, login_required
 from sqlalchemy import func, select, text
 
+from . import two_factor
 from .extensions import db
 from .forms import RECIPE_CATEGORIES
 from .models import Recipe, RecipeComment
@@ -44,6 +45,9 @@ def dashboard():
         comment_count=comment_count,
         latest_recipes=latest_recipes,
         latest_comments=latest_comments,
+        recovery_codes_left=two_factor.remaining_recovery_codes(current_user)
+        if current_user.two_factor_enabled
+        else 0,
     )
 
 
