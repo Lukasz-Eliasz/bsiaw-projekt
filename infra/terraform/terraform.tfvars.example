@@ -1,0 +1,22 @@
+# Skopiuj jako terraform.tfvars i uzupelnij. Pliku terraform.tfvars NIE commitujemy.
+
+# az account show --query id -o tsv
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# Twoj publiczny adres IP: curl -s https://api.ipify.org
+admin_ip_cidrs = ["203.0.113.7/32"]
+
+# Zawartosc klucza publicznego, np. ~/.ssh/id_ed25519.pub
+ssh_public_key = "ssh-ed25519 AAAA... student@bsiaw"
+
+alert_email = "student@example.com"
+
+# false: tylko warstwa trwala (baza, Key Vault, ACR, logi), true: cala aplikacja.
+app_running = false
+
+# Opcjonalnie:
+# domain_name        = "forum.example.pl"
+# monthly_budget_usd = 30
+# team_members = {
+#   iga = { object_id = "<az ad user show --id iga@student.pwr.edu.pl --query id -o tsv>", roles = ["Reader"] }
+# }
