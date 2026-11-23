@@ -22,6 +22,23 @@ resource "azurerm_web_application_firewall_policy" "main" {
   }
 
   managed_rules {
+    # Wyjatki od regul OWASP dla wartosci, ktore podpisuje sam serwer kluczem tajnym:
+    # token CSRF w formularzach i ciasteczko sesji Flaska. To dlugie losowe ciagi
+    # (base64 z kropkami, myslnikami), w ktorych przypadkowe "--" reguly SQL Injection
+    # biora za komentarz SQL i blokuja zwykle formularze. Aplikacja odrzuca kazda
+    # zmieniona wartosc (bledny podpis), wiec wyjatek nie otwiera drogi ataku.
+    # Tresc formularzy (przepisy, komentarze, loginy) dalej jest sprawdzana.
+    exclusion {
+      match_variable          = "RequestArgNames"
+      selector_match_operator = "Equals"
+      selector                = "csrf_token"
+    }
+    exclusion {
+      match_variable          = "RequestCookieNames"
+      selector_match_operator = "Equals"
+      selector                = "session"
+    }
+
     managed_rule_set {
       type    = "Microsoft_DefaultRuleSet"
       version = "2.1"
