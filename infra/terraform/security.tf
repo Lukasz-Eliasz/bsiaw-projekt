@@ -133,8 +133,8 @@ resource "azurerm_role_assignment" "app_secrets" {
 }
 
 # --- Certyfikat TLS --------------------------------------------------------
-# Bez wlasnej domeny certyfikat jest samopodpisany (przegladarka pokaze
-# ostrzezenie). Po dodaniu domeny zastapi go certyfikat Let's Encrypt.
+# Samopodpisany certyfikat zapasowy: uzywany przy tls_certificate = "self-signed",
+# np. zanim serwery DNS domeny wskaza na Azure. Zaufany certyfikat: certificate.tf.
 
 resource "azurerm_key_vault_certificate" "tls" {
   name         = "tls-${replace(local.app_hostname, ".", "-")}"
@@ -180,14 +180,25 @@ resource "azurerm_key_vault_certificate" "tls" {
   }
 }
 
-# Application Gateway moze czytac tylko certyfikat TLS.
+# Application Gateway moze czytac tylko certyfikaty TLS (oba, zeby przelaczenie
+# self-signed <-> letsencrypt nie odbieralo bramie dostepu w trakcie zmiany).
 resource "azurerm_role_assignment" "appgw_cert" {
-  scope                = "${azurerm_key_vault.main.id}/secrets/${azurerm_key_vault_certificate.tls.name}"
+  for_each = merge(
+    { self-signed = azurerm_key_vault_certificate.tls.name },
+    local.use_letsencrypt ? { letsencrypt = "tls-letsencrypt-${replace(var.domain_name, ".", "-")}" } : {}
+  )
+  scope                = "${azurerm_key_vault.main.id}/secrets/${each.value}"
   role_definition_name = "Key Vault Secrets User"
   principal_id         = azurerm_user_assigned_identity.appgw.principal_id
+  depends_on           = [azurerm_key_vault_certificate.letsencrypt]
 }
 
 resource "time_sleep" "identity_rbac" {
+  # Ponowne odczekanie po dodaniu certyfikatu Let's Encrypt (nowa rola musi zadzialac,
+  # zanim brama sprobuje go pobrac).
+  triggers = {
+    certificates = join(",", keys(azurerm_role_assignment.appgw_cert))
+  }
   depends_on = [
     azurerm_role_assignment.app_secrets,
     azurerm_role_assignment.appgw_cert,

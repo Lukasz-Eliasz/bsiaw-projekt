@@ -49,8 +49,8 @@ z danymi i kopiami, Key Vault, ACR i logi. Tak wyłączamy środowisko po zajęc
 | Aplikacja webowa | Kontener z ACR na 2 maszynach (Scale Set), `compute.tf` |
 | Baza z kopią zapasową | PostgreSQL Flexible Server, backup codziennie + WAL, retencja 7 dni, `database.tf` |
 | Load Balancer L4 / L7 | Azure Load Balancer (wewnętrzny) / Application Gateway, `compute.tf`, `gateway.tf` |
-| Certyfikat TLS | Key Vault, TLS 1.2+ (`AppGwSslPolicy20220101S`); po dodaniu domeny Let's Encrypt |
-| Domena publiczna | `domain_name` + Azure DNS; bez domeny `*.swedencentral.cloudapp.azure.com` |
+| Certyfikat TLS | Let's Encrypt z walidacją rekordem DNS (DNS-01), przechowywany w Key Vault; TLS 1.2+ (`AppGwSslPolicy20220101S`), `certificate.tf` |
+| Domena publiczna | Strefa Azure DNS (`domain_name`), rekord A wskazujący bramę; serwery DNS ustawione u rejestratora |
 | Segmentacja ruchu | 4 podsieci; publiczny tylko Application Gateway |
 | Filtrowanie ruchu (Zero Trust) | NSG na każdej podsieci z regułą `DenyAll`; dozwolony tylko wymieniony ruch, `network.tf` |
 | 443 do LB / LB → aplikacja / baza tylko z backendu | NSG: `AllowHttpsFromInternet`, `AllowAppFromAppGateway`, `AllowPostgresFromApp` |
@@ -122,8 +122,26 @@ Wszystkie polecenia uruchamiasz z katalogu głównego repozytorium.
    ```
 
    Utworzenie Application Gateway trwa kilkanaście minut. Maszyny potrzebują jeszcze
-   kilku minut na instalację Dockera i start aplikacji. Bez własnej domeny certyfikat
-   jest samopodpisany, więc przeglądarka pokaże ostrzeżenie.
+   kilku minut na instalację Dockera i start aplikacji. Na tym etapie certyfikat jest
+   samopodpisany, więc przeglądarka pokaże ostrzeżenie.
+
+5. **Domena i certyfikat Let's Encrypt.** Po kroku 2 (strefa DNS już istnieje):
+
+   ```bash
+   terraform -chdir=infra/terraform output dns_name_servers
+   ```
+
+   U rejestratora domeny zmień serwery DNS na 4 wypisane adresy (bez kropki na końcu).
+   Sprawdź, czy zmiana już działa (powinny pojawić się adresy `azure-dns`):
+
+   ```bash
+   dig +short NS <twoja-domena> @1.1.1.1
+   ```
+
+   Gdy działa, ustaw w `terraform.tfvars` `tls_certificate = "letsencrypt"` i uruchom
+   `terraform -chdir=infra/terraform apply`. Terraform utworzy tymczasowy rekord TXT,
+   Let's Encrypt go sprawdzi i wystawi certyfikat, a brama zacznie go używać.
+   Odnowienie: zwykłe `terraform apply`, gdy do końca ważności zostanie mniej niż 30 dni.
 
 ## Codzienna praca
 

@@ -130,7 +130,7 @@ resource "azurerm_application_gateway" "main" {
   ssl_certificate {
     name = local.gw.certificate
     # Wersja bez numeru: po odnowieniu certyfikatu w Key Vault brama sama go pobierze.
-    key_vault_secret_id = azurerm_key_vault_certificate.tls.versionless_secret_id
+    key_vault_secret_id = local.tls_certificate_secret_id
   }
 
   # Tylko TLS 1.2 i 1.3, silne szyfry.

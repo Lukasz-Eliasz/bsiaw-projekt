@@ -62,6 +62,28 @@ variable "domain_name" {
   default     = null
 }
 
+variable "tls_certificate" {
+  description = <<-EOT
+    Zrodlo certyfikatu TLS bramy:
+    "self-signed" - samopodpisany z Key Vault (przegladarka pokazuje ostrzezenie),
+    "letsencrypt" - zaufany certyfikat Let's Encrypt z walidacja rekordem DNS (wymaga
+    domain_name i serwerow DNS domeny ustawionych na Azure DNS).
+  EOT
+  type        = string
+  default     = "self-signed"
+
+  validation {
+    condition     = contains(["self-signed", "letsencrypt"], var.tls_certificate)
+    error_message = "Dozwolone: self-signed albo letsencrypt."
+  }
+}
+
+variable "letsencrypt_staging" {
+  description = "true: testowy serwer Let's Encrypt (certyfikat niezaufany, ale bez limitow). Do sprawdzenia konfiguracji."
+  type        = bool
+  default     = false
+}
+
 variable "app_image_tag" {
   description = "Tag obrazu aplikacji w Azure Container Registry. Zmiana uruchamia ponownie migracje bazy."
   type        = string

@@ -14,6 +14,10 @@ terraform {
       source  = "hashicorp/time"
       version = "~> 0.12"
     }
+    acme = {
+      source  = "vancluever/acme"
+      version = "~> 2.40"
+    }
   }
 }
 
@@ -33,4 +37,9 @@ provider "azurerm" {
       prevent_deletion_if_contains_resources = false
     }
   }
+}
+
+# Let's Encrypt (uzywany tylko przy tls_certificate = "letsencrypt").
+provider "acme" {
+  server_url = var.letsencrypt_staging ? "https://acme-staging-v02.api.letsencrypt.org/directory" : "https://acme-v02.api.letsencrypt.org/directory"
 }

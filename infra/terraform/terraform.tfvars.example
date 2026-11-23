@@ -14,8 +14,14 @@ alert_email = "student@example.com"
 # false: tylko warstwa trwala (baza, Key Vault, ACR, logi), true: cala aplikacja.
 app_running = false
 
+# Wlasna domena (bez www i https://). Po pierwszym apply ustaw u rejestratora
+# serwery DNS z: terraform output dns_name_servers
+# domain_name = "forum.example.pl"
+
+# Certyfikat: "self-signed" na start, "letsencrypt" gdy serwery DNS juz wskazuja na Azure.
+# tls_certificate = "letsencrypt"
+
 # Opcjonalnie:
-# domain_name        = "forum.example.pl"
 # monthly_budget_usd = 30
 # team_members = {
 #   iga = { object_id = "<az ad user show --id iga@student.pwr.edu.pl --query id -o tsv>", roles = ["Reader"] }
