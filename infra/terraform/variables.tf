@@ -93,7 +93,7 @@ variable "app_image_tag" {
 variable "vm_size" {
   description = "Rozmiar maszyn z aplikacja."
   type        = string
-  default     = "Standard_B2als_v2" # 2 vCPU (AMD), 4 GB; w Sweden Central brak serii B v1
+  default     = "Standard_B2ls_v2" # 2 vCPU, 4 GB; w Sweden Central brak serii B v1, a B2als_v2 bywa niedostepny (AllocationFailed)
 }
 
 variable "vm_instances" {
