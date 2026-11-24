@@ -1,0 +1,129 @@
+#cloud-config
+# Konfiguracja maszyny z aplikacja (szablon Terraform: ${"$"}{...} to wartosci z Terraform,
+# $${...} to zmienne powloki na maszynie).
+
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - jq
+  - curl
+  - unattended-upgrades   # automatyczne poprawki bezpieczenstwa systemu
+
+write_files:
+  # Ustawienia, ktore nie sa tajne (adres bazy, adres strony itd.).
+  - path: /etc/bsiaw/app.env
+    permissions: "0644"
+    content: |
+%{ for name, value in app_settings ~}
+      ${name}=${value}
+%{ endfor ~}
+
+  # Skad pobrac obraz i sekrety.
+  - path: /etc/bsiaw/deploy.env
+    permissions: "0644"
+    content: |
+      ACR=${acr_server}
+      IMAGE=${image}
+      KEY_VAULT=${key_vault_name}
+      IDENTITY_CLIENT_ID=${identity_client_id}
+      TENANT_ID=${tenant_id}
+
+  # Zmienna srodowiskowa => nazwa sekretu w Key Vault.
+  - path: /etc/bsiaw/secrets.map
+    permissions: "0644"
+    content: |
+%{ for env_name, secret_name in app_secret_env ~}
+      ${env_name} ${secret_name}
+%{ endfor ~}
+
+  # Przed startem kontenera: sekrety z Key Vault i logowanie do ACR tozsamoscia
+  # zarzadzana maszyny (IMDS). Na dysku nie ma zadnego hasla; sekrety trafiaja
+  # tylko do /run (pamiec RAM), z prawami wylacznie dla roota.
+  - path: /usr/local/bin/bsiaw-prepare
+    permissions: "0750"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      source /etc/bsiaw/deploy.env
+
+      token() {
+        curl -sf -H Metadata:true \
+          "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=$1&client_id=$IDENTITY_CLIENT_ID" \
+          | jq -r .access_token
+      }
+
+      kv_token=$(token "https%3A%2F%2Fvault.azure.net")
+      secret() {
+        curl -sf -H "Authorization: Bearer $kv_token" \
+          "https://$KEY_VAULT.vault.azure.net/secrets/$1?api-version=7.4" | jq -r .value
+      }
+
+      umask 077
+      mkdir -p /run/bsiaw
+      tmp=$(mktemp /run/bsiaw/app.env.XXXXXX)
+      cat /etc/bsiaw/app.env > "$tmp"
+      while read -r env_name secret_name; do
+        [ -n "$env_name" ] || continue
+        value=$(secret "$secret_name")
+        printf '%s=%s\n' "$env_name" "$value" >> "$tmp"
+      done < /etc/bsiaw/secrets.map
+      mv "$tmp" /run/bsiaw/app.env
+
+      # Token ARM wymieniany na token ACR (rola AcrPull tozsamosci maszyny).
+      arm_token=$(token "https%3A%2F%2Fmanagement.azure.com%2F")
+      acr_token=$(curl -sf -X POST "https://$ACR/oauth2/exchange" \
+        --data-urlencode "grant_type=access_token" \
+        --data-urlencode "service=$ACR" \
+        --data-urlencode "tenant=$TENANT_ID" \
+        --data-urlencode "access_token=$arm_token" | jq -r .refresh_token)
+      echo "$acr_token" | docker login "$ACR" -u 00000000-0000-0000-0000-000000000000 --password-stdin >/dev/null
+      docker pull --quiet "$IMAGE"
+
+  # Kontener aplikacji jako usluga systemd: restartuje sie po awarii i po restarcie maszyny.
+  - path: /etc/systemd/system/bsiaw.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Forum gastronomiczne (kontener aplikacji)
+      After=docker.service network-online.target
+      Requires=docker.service
+      Wants=network-online.target
+      StartLimitIntervalSec=0
+
+      [Service]
+      EnvironmentFile=/etc/bsiaw/deploy.env
+      Restart=always
+      RestartSec=15
+      TimeoutStartSec=900
+      ExecStartPre=/usr/local/bin/bsiaw-prepare
+      ExecStartPre=-/usr/bin/docker rm -f bsiaw
+      # Kontener: system plikow tylko do odczytu, bez uprawnien jadra (capabilities),
+      # z limitem pamieci i procesow; logi do syslogu, skad zbiera je Azure Monitor.
+      ExecStart=/usr/bin/docker run --rm --name bsiaw \
+        -p 8000:8000 \
+        --env-file /run/bsiaw/app.env \
+        --read-only --tmpfs /tmp \
+        --cap-drop ALL --security-opt no-new-privileges \
+        --memory 800m --pids-limit 256 \
+        --log-driver syslog --log-opt tag=bsiaw --log-opt syslog-facility=daemon \
+        $${IMAGE}
+      ExecStop=/usr/bin/docker stop bsiaw
+
+      [Install]
+      WantedBy=multi-user.target
+
+  # SSH: tylko klucze, bez logowania roota.
+  - path: /etc/ssh/sshd_config.d/90-bsiaw.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      MaxAuthTries 3
+
+runcmd:
+  - systemctl reload ssh || systemctl reload sshd || true
+  - systemctl enable --now docker
+  - systemctl daemon-reload
+  - systemctl enable --now bsiaw.service

@@ -107,8 +107,8 @@ wiadomości, bez abonamentu). Konfiguracja w portalu Azure:
    | `SMTP_PASSWORD` | sekret klienta z kroku 3 |
    | `MAIL_FROM` | adres nadawcy z kroku 1 |
 
-   W Azure App Service `SMTP_PASSWORD` nie jest wpisywany wprost, tylko pobierany
-   z Key Vault.
+   W Azure `SMTP_PASSWORD` nie jest wpisywany wprost: Terraform zapisuje go w Key Vault
+   (zmienna `smtp_password` w `terraform.tfvars`), a maszyny pobierają go przy starcie.
 
 ## Reset hasła
 
@@ -155,53 +155,53 @@ z danymi logowania do maszyny wirtualnej (tymi samymi co w PuTTY). W zakładce
 
 ## Wdrożenie w Azure
 
+Infrastrukturę (Terraform) i instrukcję wdrożenia krok po kroku opisuje
+[`infra/README.md`](infra/README.md). Poniżej: co aplikacja potrzebuje od środowiska.
+
 ### Zmienne środowiskowe
 
-Oprócz zmiennych z `.env.example` w Azure App Service ustawiamy:
+Na maszynach w Azure Terraform ustawia (`infra/terraform/compute.tf`):
 
 | Zmienna | Wartość | Po co |
 |---|---|---|
 | `DB_HOST` | `<serwer>.postgres.database.azure.com` | Adres Azure Database for PostgreSQL |
 | `DB_USER`, `DB_PASSWORD` | konto `bsiaw_app` | Konto aplikacji, nie administratora |
-| `DB_SSLMODE` | `require` (albo `verify-full`) | Szyfrowane połączenie z bazą |
-| `DB_SSLROOTCERT` | `system` (tylko przy `verify-full`) | Certyfikat serwera sprawdzany systemowymi CA |
-| `FRONT_DOOR_ID` | ID profilu Front Door (*Overview → Front Door ID*) | Odrzucanie ruchu z pominięciem Front Doora |
-| `APP_BASE_URL` | `https://<twoja-domena>` | Adres w linkach do resetu hasła |
+| `DB_SSLMODE` | `verify-full` | Szyfrowane połączenie z bazą, ze sprawdzeniem certyfikatu i nazwy serwera |
+| `DB_SSLROOTCERT` | `/etc/ssl/certs/ca-certificates.crt` | Zaufane urzędy certyfikacji z obrazu |
+| `APP_BASE_URL` | `https://<adres aplikacji>` | Adres w linkach do resetu hasła |
 | `SESSION_COOKIE_SECURE` | `true` | Ciasteczko tylko przez HTTPS |
-| `APPLICATIONINSIGHTS_CONNECTION_STRING` | ustawia App Service po podpięciu Application Insights | Telemetria |
-| `WEBSITES_PORT` | `8000` | Port, na którym słucha kontener |
-| `WEB_CONCURRENCY` | np. `2` | Liczba procesów Gunicorna |
+| `APPLICATIONINSIGHTS_CONNECTION_STRING` | z Key Vault | Telemetria |
+| `WEB_CONCURRENCY` | `2` | Liczba procesów Gunicorna |
 
-Sekrety (`SECRET_KEY`, `TWO_FACTOR_KEY`, `DB_PASSWORD`, `SMTP_PASSWORD`) nie są wpisywane
-wprost, tylko pobierane z Key Vault przez odwołania
-`@Microsoft.KeyVault(SecretUri=...)` w ustawieniach App Service.
+Sekrety (`SECRET_KEY`, `TWO_FACTOR_KEY`, `DB_PASSWORD`, `SMTP_PASSWORD`,
+`APPLICATIONINSIGHTS_CONNECTION_STRING`) maszyna pobiera przy starcie z Key Vault
+swoją tożsamością zarządzaną i trzyma tylko w pamięci RAM (`/run`).
 
-### Front Door
+### Za Application Gateway
 
-Aplikacja w trybie Front Door (ustawione `FRONT_DOOR_ID`):
+Aplikacja działa w zwykłym trybie `ProxyFix` (jedno zaufane proxy, `FRONT_DOOR_ID` puste):
+adres klienta bierze z `X-Forwarded-For`, a protokół z `X-Forwarded-Proto`. Application
+Gateway dopisuje adres klienta z portem, więc reguła przepisywania nagłówków usuwa port.
+Podrobić tych nagłówków się nie da, bo NSG wpuszcza na port aplikacji tylko ruch
+z podsieci Application Gateway.
 
-- odrzuca kodem 403 żądania bez nagłówka `X-Azure-FDID` naszego profilu
-  (wyjątek: `GET /health` dla mechanizmu Health check w App Service),
-- bierze adres klienta z `X-Azure-ClientIP`, a domenę z `X-Forwarded-Host`,
-  które ustawia Front Door; podrobiony `X-Forwarded-For` nie ma znaczenia.
-
-Front Door musi łączyć się z App Service po HTTPS. Dodatkowo w App Service warto
-włączyć ograniczenie dostępu (*Networking → Access restrictions*) do znacznika usługi
-`AzureFrontDoor.Backend` z nagłówkiem `X-Azure-FDID`; to ta sama ochrona na poziomie platformy.
+Tryb Front Door (`FRONT_DOOR_ID`, nagłówek `X-Azure-FDID`) zostaje w kodzie na wypadek
+subskrypcji, w której Front Door jest dostępny.
 
 ### Konto aplikacji w bazie
 
-W zarządzanym PostgreSQL skrypty z `db/init` nie uruchamiają się same. Konto `bsiaw_app`
-tworzysz raz, z konta administratora serwera, tym samym plikiem co lokalnie:
+W zarządzanym PostgreSQL skrypty z `db/init` nie uruchamiają się same, a obraz nie
+zawiera `psql`. Konto `bsiaw_app` tworzy polecenie aplikacji uruchamiane z konta
+administratora (w Azure robi to zadanie migracji w `infra/terraform/jobs.tf`):
 
 ```bash
-psql "host=<serwer>.postgres.database.azure.com user=<admin> dbname=bsiaw sslmode=require" \
-     -v ON_ERROR_STOP=1 -v app_user=bsiaw_app -v app_password='<haslo>' \
-     -f db/init/app-user.psql
+APP_DB_USER=bsiaw_app APP_DB_PASSWORD=<haslo> flask bootstrap-db   # DB_* = administrator
+flask db upgrade
 ```
 
-Migracje (`flask db upgrade`) muszą działać z tego samego konta administratora,
-bo prawa dla `bsiaw_app` dotyczą tabel tworzonych przez to konto.
+Polecenie można uruchamiać wielokrotnie; przy kolejnym razie tylko aktualizuje hasło
+i uprawnienia. Migracje muszą działać z tego samego konta administratora, bo prawa
+dla `bsiaw_app` dotyczą tabel tworzonych przez to konto.
 
 ### Logi zdarzeń bezpieczeństwa
 
