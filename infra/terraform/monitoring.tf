@@ -162,11 +162,40 @@ resource "azurerm_monitor_data_collection_rule" "vm" {
   }
 }
 
-resource "azurerm_monitor_data_collection_rule_association" "vm" {
-  count                   = local.running ? 1 : 0
-  name                    = "dcra-vm"
-  target_resource_id      = azurerm_orchestrated_virtual_machine_scale_set.app[0].id
-  data_collection_rule_id = azurerm_monitor_data_collection_rule.vm.id
+# Powiazanie reguly z maszynami. W Scale Secie w trybie Flexible kazda maszyna jest
+# osobnym zasobem, a powiazanie z samym Scale Setem do maszyn nie trafia. Robi to
+# wbudowana polityka Azure (DeployIfNotExists): kazda maszyna z Linuksem w grupie
+# zasobow, takze dodana przez autoskalowanie, dostaje powiazanie z ta regula.
+
+data "azurerm_policy_definition" "dcr_linux" {
+  display_name = "Configure Linux Machines to be associated with a Data Collection Rule or a Data Collection Endpoint"
+}
+
+resource "azurerm_resource_group_policy_assignment" "dcr_linux" {
+  name                 = "dcr-linux-${local.name}"
+  display_name         = "Monitoring maszyn: powiazanie z ${azurerm_monitor_data_collection_rule.vm.name}"
+  resource_group_id    = azurerm_resource_group.main.id
+  policy_definition_id = data.azurerm_policy_definition.dcr_linux.id
+  location             = azurerm_resource_group.main.location
+
+  # Tozsamosc, ktora polityka tworzy powiazania na maszynach.
+  identity {
+    type = "SystemAssigned"
+  }
+
+  parameters = jsonencode({
+    dcrResourceId          = { value = azurerm_monitor_data_collection_rule.vm.id }
+    resourceType           = { value = "Microsoft.Insights/dataCollectionRules" }
+    scopeToSupportedImages = { value = false }
+  })
+}
+
+# Uprawnienia wymagane przez polityke do tworzenia powiazan (tylko w tej grupie zasobow).
+resource "azurerm_role_assignment" "dcr_policy" {
+  for_each             = toset(["Monitoring Contributor", "Log Analytics Contributor"])
+  scope                = azurerm_resource_group.main.id
+  role_definition_name = each.value
+  principal_id         = azurerm_resource_group_policy_assignment.dcr_linux.identity[0].principal_id
 }
 
 # --- Alerty ----------------------------------------------------------------
