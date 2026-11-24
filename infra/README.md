@@ -171,6 +171,16 @@ az postgres flexible-server start -g <grupa> -n <serwer>
 Aktualne wydatki: portal → **Cost Management** albo **Education → Przegląd**.
 Budżet w Terraformie wysyła e-mail przy 50%, 80% i 100% kwoty `monthly_budget_usd`.
 
+## Problemy napotkane przy wdrożeniu
+
+| Problem | Przyczyna | Rozwiązanie |
+|---|---|---|
+| Brak rozmiaru `Standard_B1ms` | W Sweden Central nie ma serii B v1 | Seria B v2 (`Standard_B2ls_v2`) |
+| `AllocationFailed` przy tworzeniu maszyn | Chwilowy brak `Standard_B2als_v2` (AMD) w regionie | Zmiana na `Standard_B2ls_v2` (Intel); pusty Scale Set po nieudanej próbie usunąć `az vmss delete` |
+| Komentarz na forum blokowany (403) | Reguła WAF 942440 (SQL Comment Sequence) na tokenie CSRF / ciasteczku sesji | Wyjątki WAF dla `csrf_token` i `session` |
+| Brak metryk CPU/RAM (`Perf`, `Heartbeat`) | Powiązanie reguły zbierania danych ze Scale Setem Flexible nie trafia do maszyn | Wbudowana Azure Policy podpina regułę do każdej maszyny |
+| Pusta lista limitów i rozmiarów maszyn | Niezarejestrowany dostawca `Microsoft.Compute` na nowej subskrypcji | `az provider register --namespace Microsoft.Compute` |
+
 ## Testy (punkt 13 instrukcji)
 
 ```bash
@@ -188,11 +198,32 @@ openssl s_client -connect "$HOST:443" -tls1_2 </dev/null 2>&1 | grep -E "Protoco
 curl -k -s -o /dev/null -w "%{http_code}\n" "https://$HOST/forum/?category=1'%20OR%20'1'='1"
 ```
 
-**d) Kopia zapasowa i test DR.** Portal → serwer PostgreSQL → **Backup and restore**:
-lista automatycznych kopii. Test odtwarzania: **Restore** → *Latest restore point* albo
-wybrany moment → nowa nazwa serwera (np. `psql-...-restore`), ta sama sieć. Po
-utworzeniu sprawdź dane (np. przez zadanie z `flask shell` albo tymczasowo wskazując
-nowy serwer w `DB_HOST`) i **usuń** odtworzony serwer, bo jest płatny.
+**d) Kopia zapasowa i test DR** (sprawdzone 24.11.2026). Zapisz czas, usuń coś w aplikacji
+(np. komentarz), odtwórz bazę do chwili sprzed usunięcia i porównaj:
+
+```bash
+T=$(date -u +%Y-%m-%dT%H:%M:%SZ)          # przed "awaria"
+# ... usun komentarz w przegladarce ...
+az postgres flexible-server restore -g <grupa> --name <serwer>-dr --source-server <serwer> --restore-time "$T"
+```
+
+Odtworzony serwer trafia do tej samej prywatnej sieci, więc dane porównujesz z maszyny
+aplikacji (Bastion), przez Pythona w kontenerze i konto `bsiaw_app`:
+
+```bash
+for host in <serwer> <serwer>-dr; do
+  echo "== $host"
+  sudo docker exec bsiaw python -c "
+import os, psycopg
+c = psycopg.connect(host='$host.postgres.database.azure.com', dbname='bsiaw', user='bsiaw_app',
+    password=os.environ['DB_PASSWORD'], sslmode='verify-full', sslrootcert='/etc/ssl/certs/ca-certificates.crt')
+for (t,) in c.execute('select content from recipe_comments order by id'): print('  -', t)
+"
+done
+```
+
+Na koniec **usuń** odtworzony serwer (jest płatny):
+`az postgres flexible-server delete -g <grupa> -n <serwer>-dr --yes`.
 
 **e) Logi i metryki.** Portal → Log Analytics `log-...` → **Logs**:
 
