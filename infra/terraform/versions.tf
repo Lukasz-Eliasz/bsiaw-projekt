@@ -1,6 +1,18 @@
 terraform {
   required_version = ">= 1.6"
 
+  # Wspolny stan w Azure Storage, tworzony raz skryptem infra/scripts/github-bootstrap.sh.
+  # Dostep wylacznie przez Entra ID (klucze konta magazynu sa wylaczone), a blokada
+  # stanu (lease bloba) nie pozwala dwom osobom uruchomic apply jednoczesnie.
+  # Ta sama konfiguracja dziala lokalnie (az login) i w GitHub Actions (OIDC).
+  backend "azurerm" {
+    resource_group_name  = "rg-bsiaw-tfstate"
+    storage_account_name = "sttfbsiaw5xp10"
+    container_name       = "tfstate"
+    key                  = "bsiaw.tfstate"
+    use_azuread_auth     = true
+  }
+
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
@@ -23,6 +35,11 @@ terraform {
 
 provider "azurerm" {
   subscription_id = var.subscription_id
+
+  # Dostawcy zasobow sa juz zarejestrowani w subskrypcji. Bez tej opcji provider
+  # probuje rejestrowac je przy kazdym uruchomieniu, a to wymaga uprawnien na
+  # poziomie calej subskrypcji, ktorych tozsamosc GitHub Actions celowo nie ma.
+  resource_provider_registrations = "none"
 
   features {
     key_vault {

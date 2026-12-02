@@ -1,0 +1,95 @@
+# Sterowanie srodowiskiem w Azure bez wlasnego komputera:
+# Actions -> "Srodowisko Azure" -> Run workflow -> wybierz akcje.
+#
+#   status  - stan srodowiska (nic nie zmienia)
+#   wlacz   - uruchamia baze i cala aplikacje (ok. 25 min)
+#   wylacz  - usuwa warstwe obliczeniowa i zatrzymuje baze
+#   wdroz   - buduje obraz z galezi main i wdraza go pod podanym tagiem
+#
+# Do Azure workflow loguje sie bez hasel (OIDC) tozsamoscia id-github-bsiaw,
+# ktora ufa tylko tokenom z galezi main tego repozytorium. Konfiguracja: infra/README.md.
+name: Srodowisko Azure
+
+on:
+  workflow_dispatch:
+    inputs:
+      akcja:
+        description: "Co zrobic"
+        type: choice
+        options: [status, wlacz, wylacz, wdroz]
+        default: status
+      tag:
+        description: "Tylko dla akcji wdroz: tag nowej wersji obrazu, np. v3"
+        type: string
+        required: false
+  schedule:
+    # Codziennie o 23:00 czasu polskiego zimowego (22:00 UTC): wylacza zapomniane
+    # srodowisko i zatrzymuje baze, ktora Azure sam uruchamia po 7 dniach.
+    - cron: "0 22 * * *"
+
+permissions:
+  contents: read
+  id-token: write # token OIDC do logowania w Azure
+
+# Jedno uruchomienie naraz; kolejne czeka, zamiast przerywac trwajace.
+concurrency:
+  group: srodowisko-azure
+  cancel-in-progress: false
+
+jobs:
+  srodowisko:
+    name: ${{ github.event_name == 'schedule' && 'wylacz (nocne)' || inputs.akcja }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      AKCJA: ${{ github.event_name == 'schedule' && 'wylacz' || inputs.akcja }}
+      TAG: ${{ inputs.tag }}
+      # Terraform i backend stanu loguja sie tym samym tokenem OIDC.
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_IN_AUTOMATION: "1"
+    steps:
+      - name: Tylko galaz main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Workflow dziala tylko z galezi main (tylko jej ufa tozsamosc w Azure)."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - name: Logowanie do Azure (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1"
+          terraform_wrapper: false
+
+      - name: Konfiguracja Terraform z sekretu TFVARS
+        env:
+          TFVARS: ${{ secrets.TFVARS }}
+        run: |
+          if [ -z "$TFVARS" ]; then
+            echo "::error::Brak sekretu TFVARS (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$TFVARS" > infra/terraform/terraform.tfvars
+
+      - name: Akcja
+        run: |
+          if [ "$AKCJA" = wdroz ]; then
+            ./infra/scripts/srodowisko.sh wdroz "$TAG"
+          else
+            ./infra/scripts/srodowisko.sh "$AKCJA"
+          fi
+
+      - name: Sprzatanie
+        if: always()
+        run: rm -f infra/terraform/terraform.tfvars

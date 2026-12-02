@@ -167,15 +167,18 @@ resource "azurerm_monitor_data_collection_rule" "vm" {
 # wbudowana polityka Azure (DeployIfNotExists): kazda maszyna z Linuksem w grupie
 # zasobow, takze dodana przez autoskalowanie, dostaje powiazanie z ta regula.
 
-data "azurerm_policy_definition" "dcr_linux" {
-  display_name = "Configure Linux Machines to be associated with a Data Collection Rule or a Data Collection Endpoint"
+# Wbudowana definicja "Configure Linux Machines to be associated with a Data Collection
+# Rule or a Data Collection Endpoint". Podajemy jej stale ID zamiast wyszukiwania po
+# nazwie, bo wyszukiwanie wymaga odczytu na poziomie calej subskrypcji.
+locals {
+  dcr_linux_policy_id = "/providers/Microsoft.Authorization/policyDefinitions/2ea82cdd-f2e8-4500-af75-67a2e084ca74"
 }
 
 resource "azurerm_resource_group_policy_assignment" "dcr_linux" {
   name                 = "dcr-linux-${local.name}"
   display_name         = "Monitoring maszyn: powiazanie z ${azurerm_monitor_data_collection_rule.vm.name}"
   resource_group_id    = azurerm_resource_group.main.id
-  policy_definition_id = data.azurerm_policy_definition.dcr_linux.id
+  policy_definition_id = local.dcr_linux_policy_id
   location             = azurerm_resource_group.main.location
 
   # Tozsamosc, ktora polityka tworzy powiazania na maszynach.

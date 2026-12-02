@@ -89,6 +89,11 @@ Na komputerze, z którego wdrażasz (np. maszyna wirtualna z laboratorium):
 
 Wszystkie polecenia uruchamiasz z katalogu głównego repozytorium.
 
+> Stan Terraform jest trzymany w Azure (blok `backend "azurerm"` w `versions.tf`).
+> Przy wdrożeniu od zera, na nowej subskrypcji, zakomentuj ten blok na czas kroków 1–5,
+> a potem uruchom `./infra/scripts/github-bootstrap.sh` (sekcja „Sterowanie z GitHub
+> Actions”), który utworzy magazyn stanu i przeniesie do niego lokalny plik stanu.
+
 1. **Logowanie i ustawienia**
 
    ```bash
@@ -145,16 +150,78 @@ Wszystkie polecenia uruchamiasz z katalogu głównego repozytorium.
 
 ## Codzienna praca
 
-| Co | Polecenie |
-|---|---|
-| Wyłączenie po zajęciach (dane zostają) | `app_running = false` w `terraform.tfvars`, potem `terraform -chdir=infra/terraform apply` |
-| Ponowne włączenie | `app_running = true`, `terraform -chdir=infra/terraform apply` |
-| Nowa wersja aplikacji | `./infra/scripts/deploy.sh v2` |
-| Usunięcie wszystkiego | `terraform -chdir=infra/terraform destroy` |
-| SSH na maszynę | Portal → maszyna `vmss-app-...` → **Connect → Bastion**, użytkownik `azureuser`, klucz prywatny |
+Najprościej z GitHuba: **Actions → „Srodowisko Azure” → Run workflow** i wybór akcji
+(opis niżej). Te same akcje można uruchomić lokalnie skryptem, który robi dokładnie to
+samo co workflow:
 
-Zmiana adresu IP (np. inna sieć) wymaga aktualizacji `admin_ip_cidrs`, bo Key Vault
-przyjmuje operacje na sekretach tylko z podanych adresów.
+| Co | GitHub Actions (akcja) | Lokalnie |
+|---|---|---|
+| Stan środowiska | `status` | `./infra/scripts/srodowisko.sh status` |
+| Włączenie (baza + aplikacja, ok. 25 min) | `wlacz` | `./infra/scripts/srodowisko.sh wlacz` |
+| Wyłączenie po zajęciach (dane zostają) | `wylacz` | `./infra/scripts/srodowisko.sh wylacz` |
+| Nowa wersja aplikacji | `wdroz` + tag, np. `v3` | `./infra/scripts/srodowisko.sh wdroz v3` |
+| Usunięcie wszystkiego | — | `terraform -chdir=infra/terraform destroy` |
+| SSH na maszynę | — | Portal → maszyna `vmss-app-...` → **Connect → Bastion**, użytkownik `azureuser`, klucz prywatny |
+
+Skrypt:
+
+- czyta wdrożoną wersję aplikacji ze stanu Terraform, więc włączenie zawsze używa
+  ostatnio wdrożonego obrazu (plik `release.auto.tfvars` nie jest już potrzebny),
+- dopisuje bieżący adres IP do zapory Key Vault na czas pracy i usuwa go na końcu,
+  więc zmiana adresu (inna sieć) nie blokuje już Terraformu,
+- przerywa pracę, jeśli plan chciałby usunąć bazę, Key Vault, sekrety lub sieć,
+- uruchamia bazę przed włączeniem i zatrzymuje ją po wyłączeniu.
+
+Nie uruchamiaj zwykłego `terraform apply` bez skryptu: wartości `app_running`
+i `app_image_tag` z `terraform.tfvars` mogą nie odpowiadać temu, co jest wdrożone.
+
+## Sterowanie z GitHub Actions
+
+Workflow `.github/workflows/srodowisko.yml` pozwala włączyć, wyłączyć i zaktualizować
+środowisko z przeglądarki (także z telefonu), bez Azure CLI i Terraformu na własnym
+komputerze. Dodatkowo codziennie o 23:00 (czas polski zimowy) wyłącza zapomniane
+środowisko i zatrzymuje bazę, którą Azure sam uruchamia po 7 dniach.
+
+**Bezpieczeństwo:**
+
+- logowanie do Azure bez haseł i sekretów: GitHub wystawia token OIDC, a tożsamość
+  `id-github-bsiaw` ufa wyłącznie tokenom z gałęzi `main` tego repozytorium
+  (workflow z innej gałęzi lub z pull requestu nie dostanie dostępu),
+- uprawnienia tożsamości tylko do grupy zasobów projektu: Contributor, Role Based
+  Access Control Administrator (Terraform nadaje role tożsamościom maszyn), Resource
+  Policy Contributor (polityka monitoringu), Key Vault Administrator, AcrPush oraz
+  dostęp do kontenera ze stanem; brak uprawnień w pozostałej części subskrypcji,
+- stan Terraform (zawiera sekrety) jest w koncie magazynu z wyłączonymi kluczami
+  dostępu (tylko Entra ID), z wersjonowaniem i koszem na 14 dni,
+- `terraform.tfvars` jest przechowywany jako sekret repozytorium `TFVARS`,
+- workflow uruchamia tylko osoba z prawem zapisu do repozytorium.
+
+**Jednorazowa konfiguracja** (administrator subskrypcji, na komputerze z obecnym
+stanem Terraform):
+
+```bash
+git pull
+az login
+./infra/scripts/github-bootstrap.sh
+```
+
+Skrypt tworzy magazyn stanu i tożsamość, nadaje uprawnienia, przenosi lokalny plik
+stanu do Azure (kopię odkłada w katalogu domowym) i dopisuje `admin_object_id` do
+`terraform.tfvars`. Na końcu wypisuje, co ustawić w GitHub
+(**Settings → Secrets and variables → Actions**):
+
+| Rodzaj | Nazwa | Wartość |
+|---|---|---|
+| Variable | `AZURE_CLIENT_ID` | Client ID tożsamości `id-github-bsiaw` |
+| Variable | `AZURE_TENANT_ID` | ID katalogu (tenant) |
+| Variable | `AZURE_SUBSCRIPTION_ID` | ID subskrypcji |
+| Secret | `TFVARS` | cała zawartość `infra/terraform/terraform.tfvars` |
+
+Po każdej zmianie `terraform.tfvars` zaktualizuj też sekret `TFVARS`.
+
+**Inne osoby pracujące lokalnie** potrzebują roli do kontenera ze stanem
+(`Storage Blob Data Contributor`) i do grupy projektu; najprościej korzystają
+z przycisku w GitHubie.
 
 ## Koszty
 
@@ -191,7 +258,8 @@ curl -m 10 -sv "http://$HOST/" ; echo "kod: $?"
 curl -k -s -o /dev/null -w "%{http_code}\n" "https://$HOST/"
 
 # b) TLS 1.2+: TLS 1.1 odrzucony, TLS 1.2 i 1.3 przyjęte
-openssl s_client -connect "$HOST:443" -tls1_1 </dev/null 2>&1 | grep -E "alert|Protocol"
+# (SECLEVEL=0: bez tego OpenSSL na Ubuntu 24.04 sam nie wysle TLS 1.1 i test nic nie dowodzi)
+openssl s_client -connect "$HOST:443" -tls1_1 -cipher 'DEFAULT:@SECLEVEL=0' </dev/null 2>&1 | grep -E "alert|Protocol"
 openssl s_client -connect "$HOST:443" -tls1_2 </dev/null 2>&1 | grep -E "Protocol|Cipher"
 
 # WAF: próba SQL Injection kończy się 403

@@ -15,6 +15,16 @@ variable "admin_ip_cidrs" {
   }
 }
 
+variable "admin_object_id" {
+  description = "Object ID konta administratora w Entra ID (az ad signed-in-user show --query id -o tsv). Dostaje role Key Vault Administrator i AcrPush. Podajemy go jawnie, bo Terraform uruchamiaja rozne tozsamosci (osoba lokalnie, GitHub Actions)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.admin_object_id))
+    error_message = "Podaj Object ID w formacie GUID: az ad signed-in-user show --query id -o tsv"
+  }
+}
+
 variable "ssh_public_key" {
   description = "Klucz publiczny SSH (zawartosc pliku .pub) do logowania na maszyny przez Azure Bastion."
   type        = string
@@ -157,6 +167,12 @@ variable "encryption_at_host" {
   description = "Szyfrowanie dyskow i cache na hoscie. Wymaga wczesniejszego: az feature register --namespace Microsoft.Compute --name EncryptionAtHost"
   type        = bool
   default     = false
+}
+
+variable "ci_ip_cidrs" {
+  description = "Adresy dopisywane tymczasowo do zapory Key Vault przez infra/scripts/srodowisko.sh (np. serwer GitHub Actions). Nie ustawiaj recznie."
+  type        = list(string)
+  default     = []
 }
 
 variable "team_members" {
