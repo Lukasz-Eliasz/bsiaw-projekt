@@ -100,7 +100,17 @@ log "2. Tozsamosc $ID_NAME i zaufanie do GitHub Actions"
 az identity create -n "$ID_NAME" -g "$RG_STATE" -l "$LOCATION" --tags project=bsiaw -o none
 CLIENT_ID=$(az identity show -n "$ID_NAME" -g "$RG_STATE" --query clientId -o tsv)
 PRINCIPAL_ID=$(az identity show -n "$ID_NAME" -g "$RG_STATE" --query principalId -o tsv)
-SUBJECT="repo:$REPO:ref:refs/heads/main"
+# GitHub wystawia token z niezmiennymi identyfikatorami konta i repozytorium
+# (repo:wlasciciel@ID/repo@ID:ref:...), zeby po zmianie nazwy lub usunieciu repozytorium
+# nikt nie mogl przejac zaufania, zakladajac repozytorium o tej samej nazwie.
+# Identyfikatory pobieramy z GitHub CLI; mozna tez podac gotowy temat w GITHUB_OIDC_SUBJECT.
+if [ -n "${GITHUB_OIDC_SUBJECT:-}" ]; then
+  SUBJECT=$GITHUB_OIDC_SUBJECT
+elif command -v gh >/dev/null && IDS=$(gh api "repos/$REPO" --jq '"\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"' 2>/dev/null); then
+  SUBJECT="repo:$IDS:ref:refs/heads/main"
+else
+  die "nie moge pobrac identyfikatorow repozytorium; zaloguj GitHub CLI (gh auth login) albo podaj GITHUB_OIDC_SUBJECT (temat z bledu AADSTS700213 w logu workflow)"
+fi
 if az identity federated-credential show -n github-main --identity-name "$ID_NAME" -g "$RG_STATE" -o none 2>/dev/null; then
   az identity federated-credential update -n github-main --identity-name "$ID_NAME" -g "$RG_STATE" \
     --issuer https://token.actions.githubusercontent.com --subject "$SUBJECT" --audiences api://AzureADTokenExchange -o none

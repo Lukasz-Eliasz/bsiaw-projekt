@@ -202,8 +202,13 @@ stanem Terraform):
 ```bash
 git pull
 az login
+gh auth login        # GitHub CLI: skrypt pobiera z niego identyfikatory repozytorium
 ./infra/scripts/github-bootstrap.sh
 ```
+
+Tożsamość ufa tematowi tokenu z niezmiennymi identyfikatorami konta i repozytorium
+(`repo:Lukasz-Eliasz@<id>/bsiaw-projekt@<id>:ref:refs/heads/main`), więc repozytorium
+założone później pod tą samą nazwą nie przejmie dostępu do Azure.
 
 Skrypt tworzy magazyn stanu i tożsamość, nadaje uprawnienia, przenosi lokalny plik
 stanu do Azure (kopię odkłada w katalogu domowym) i dopisuje `admin_object_id` do
