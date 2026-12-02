@@ -3,6 +3,9 @@
 # az account show --query id -o tsv
 subscription_id = "00000000-0000-0000-0000-000000000000"
 
+# Object ID Twojego konta (az ad signed-in-user show --query id -o tsv)
+admin_object_id = "00000000-0000-0000-0000-000000000000"
+
 # Twoj publiczny adres IP: curl -s https://api.ipify.org
 admin_ip_cidrs = ["203.0.113.7/32"]
 
@@ -12,6 +15,7 @@ ssh_public_key = "ssh-ed25519 AAAA... student@bsiaw"
 alert_email = "student@example.com"
 
 # false: tylko warstwa trwala (baza, Key Vault, ACR, logi), true: cala aplikacja.
+# Skrypt infra/scripts/srodowisko.sh (i GitHub Actions) ustawia te wartosc sam.
 app_running = false
 
 # Wlasna domena (bez www i https://). Po pierwszym apply ustaw u rejestratora

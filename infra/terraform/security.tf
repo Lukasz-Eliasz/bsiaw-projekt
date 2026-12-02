@@ -46,18 +46,20 @@ resource "azurerm_key_vault" "main" {
   network_acls {
     default_action             = "Deny"
     bypass                     = "AzureServices"
-    ip_rules                   = var.admin_ip_cidrs
+    ip_rules                   = distinct(concat(var.admin_ip_cidrs, var.ci_ip_cidrs))
     virtual_network_subnet_ids = [azurerm_subnet.app.id, azurerm_subnet.appgw.id]
   }
 
   tags = local.tags
 }
 
-# Osoba uruchamiajaca Terraform zarzadza sekretami.
+# Administrator projektu zarzadza sekretami. Tozsamosc GitHub Actions dostaje
+# te sama role ze skryptu infra/scripts/github-bootstrap.sh (poza Terraformem,
+# zeby workflow nie zarzadzal wlasnymi uprawnieniami).
 resource "azurerm_role_assignment" "kv_admin_current" {
   scope                = azurerm_key_vault.main.id
   role_definition_name = "Key Vault Administrator"
-  principal_id         = data.azurerm_client_config.current.object_id
+  principal_id         = var.admin_object_id
 }
 
 # Nadanie roli w Azure dziala po chwili; bez tego pierwszy zapis sekretu
@@ -223,7 +225,7 @@ resource "azurerm_container_registry" "main" {
 resource "azurerm_role_assignment" "acr_push_current" {
   scope                = azurerm_container_registry.main.id
   role_definition_name = "AcrPush"
-  principal_id         = data.azurerm_client_config.current.object_id
+  principal_id         = var.admin_object_id
 }
 
 resource "azurerm_role_assignment" "acr_pull_app" {

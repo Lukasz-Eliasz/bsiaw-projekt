@@ -42,3 +42,9 @@ output "dns_name_servers" {
   description = "Serwery DNS strefy; wpisz je u rejestratora domeny."
   value       = var.domain_name != null ? azurerm_dns_zone.main[0].name_servers : null
 }
+
+# Aktualnie wdrozona wersja aplikacji. Skrypt srodowisko.sh czyta ja ze stanu, wiec
+# wlaczenie srodowiska zawsze uzywa ostatnio wdrozonego obrazu.
+output "app_image_tag" {
+  value = var.app_image_tag
+}
