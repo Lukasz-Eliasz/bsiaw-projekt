@@ -93,11 +93,8 @@ jobs:
       - name: Test integracyjny aplikacji (uruchomienie kontenera)
         run: |
           docker run --rm \
-            -e SECRET_KEY=testowy_klucz_123 \
-            -e DATABASE_URL=sqlite:///test.db \
-            -e FLASK_ENV=testing \
             ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }} \
-            python -c "import app as m; flask_app = getattr(m, 'app', None) or m.create_app(); client = flask_app.test_client(); res = client.get('/'); assert res.status_code in [200, 302], f'Status: {res.status_code}'; print('Test integracyjny OK!')"
+            python -c "from app import create_app; app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:'}); client = app.test_client(); res = client.get('/'); assert res.status_code in [200, 302], f'Status: {res.status_code}'; print('Test integracyjny kontenera OK!')"
 
   deploy:
     name: 4. Wdrożenie w chmurze
