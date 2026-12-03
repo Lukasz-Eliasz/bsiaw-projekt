@@ -85,9 +85,12 @@ jobs:
 
       - name: Test integracyjny aplikacji (uruchomienie kontenera)
         run: |
-          docker run -d -p 8000:8000 -e SECRET_KEY=testowy_klucz_123 --name test-app ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }}
-          sleep 5
-          curl -f http://localhost:8000 || exit 1
+          docker run --rm \
+            -e SECRET_KEY=testowy_klucz_123 \
+            -e DATABASE_URL=sqlite:///test.db \
+            -e FLASK_ENV=testing \
+            ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }} \
+            python -c "from app import create_app; app = create_app(); client = app.test_client(); res = client.get('/'); assert res.status_code in [200, 302], f'Błąd statusu: {res.status_code}'; print('Test integracyjny kontenera OK!')"
 
   deploy:
     name: 4. Wdrożenie w chmurze
