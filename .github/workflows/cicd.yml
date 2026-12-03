@@ -75,6 +75,13 @@ jobs:
       - name: Pobranie kodu
         uses: actions/checkout@v4
 
+      - name: Logowanie do GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Skanowanie podatności obrazu (Trivy)
         uses: aquasecurity/trivy-action@master
         with:
@@ -90,7 +97,7 @@ jobs:
             -e DATABASE_URL=sqlite:///test.db \
             -e FLASK_ENV=testing \
             ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }} \
-            python -c "from app import create_app; app = create_app(); client = app.test_client(); res = client.get('/'); assert res.status_code in [200, 302], f'Błąd statusu: {res.status_code}'; print('Test integracyjny kontenera OK!')"
+            python -c "import app as m; flask_app = getattr(m, 'app', None) or m.create_app(); client = flask_app.test_client(); res = client.get('/'); assert res.status_code in [200, 302], f'Status: {res.status_code}'; print('Test integracyjny OK!')"
 
   deploy:
     name: 4. Wdrożenie w chmurze
