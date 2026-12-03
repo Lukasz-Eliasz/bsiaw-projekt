@@ -319,7 +319,7 @@ nginx/            konfiguracja reverse proxy
   odmowy dostępu) trafiają do logów jako osobne wpisy, bez haseł, kodów i adresów e-mail.
 - Szczegóły błędów trafiają do logów serwera, a użytkownik widzi ogólny komunikat.
 
-## Architektura procesu CI/CDd
+## Architektura procesu CI/CD
 
 ```mermaid
 flowchart LR
