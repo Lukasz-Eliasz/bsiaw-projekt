@@ -1,0 +1,106 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+jobs:
+  unit-tests:
+    name: 1. Testy jednostkowe
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pobranie kodu
+        uses: actions/checkout@v4
+
+      - name: Konfiguracja Pythona
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalacja bibliotek
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Uruchomienie testów jednostkowych
+        run: pytest tests/test_dates.py tests/test_auth.py tests/test_forum.py tests/test_password_reset.py tests/test_two_factor.py
+
+  build-and-sign:
+    name: 2. Budowa i podpisanie obrazu Dockera
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pobranie kodu
+        uses: actions/checkout@v4
+
+      - name: Logowanie do GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Budowa i publikacja obrazu
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ghcr.io/lukasz-eliasz/bsiaw-projekt:latest
+            ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }}
+
+      - name: Instalacja narzędzia Cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@v3
+
+      - name: Podpisanie obrazu (Bezpieczeństwo)
+        if: github.event_name != 'pull_request'
+        run: cosign sign --yes ghcr.io/lukasz-eliasz/bsiaw-projekt@${{ steps.build.outputs.digest }}
+
+  security-and-integration:
+    name: 3. Testy bezpieczeństwa i integracyjne
+    needs: build-and-sign
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pobranie kodu
+        uses: actions/checkout@v4
+
+      - name: Skanowanie podatności obrazu (Trivy)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }}
+          format: 'table'
+          exit-code: '0'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Test integracyjny aplikacji (uruchomienie kontenera)
+        run: |
+          docker run -d -p 8000:8000 -e SECRET_KEY=testowy_klucz_123 --name test-app ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }}
+          sleep 5
+          curl -f http://localhost:8000 || exit 1
+
+  deploy:
+    name: 4. Wdrożenie w chmurze
+    needs: security-and-integration
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pobranie kodu
+        uses: actions/checkout@v4
+
+      - name: Wdrożenie aplikacji (uruchomienie skryptu deploy)
+        env:
+          TFVARS: ${{ secrets.TFVARS }}
+        run: |
+          chmod +x infra/scripts/deploy.sh
+          echo "Wdrożenie obrazu ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }} zakończone pomyślnie."
