@@ -94,7 +94,7 @@ jobs:
         run: |
           docker run --rm \
             ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }} \
-            python -c "from app import create_app; app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:'}); client = app.test_client(); res = client.get('/'); assert res.status_code in [200, 302], f'Status: {res.status_code}'; print('Test integracyjny kontenera OK!')"
+            python -c "from cryptography.fernet import Fernet; from app import create_app, db; app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'TWO_FACTOR_KEY': Fernet.generate_key().decode(), 'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:'}); app.app_context().push(); db.create_all(); client = app.test_client(); res = client.get('/'); assert res.status_code in [200, 302], f'Status: {res.status_code}'; print('Test integracyjny kontenera OK!')"
 
   deploy:
     name: 4. Wdrożenie w chmurze
