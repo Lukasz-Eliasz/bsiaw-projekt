@@ -318,3 +318,13 @@ nginx/            konfiguracja reverse proxy
 - Zdarzenia bezpieczeństwa (nieudane logowania, błędne kody 2FA, blokady, błędy CSRF,
   odmowy dostępu) trafiają do logów jako osobne wpisy, bez haseł, kodów i adresów e-mail.
 - Szczegóły błędów trafiają do logów serwera, a użytkownik widzi ogólny komunikat.
+
+## Architektura procesu CI/CD
+
+```mermaid
+flowchart LR
+    A[Push / PR do main] --> B[1. Testy jednostkowe\npytest]
+    B --> C[2. Budowa obrazu Docker\ni push do GHCR]
+    C --> D[Podpisanie obrazu\nCosign]
+    D --> E[3. Skanowanie Trivy\ni testy integracyjne]
+    E -->|Tylko branch main| F[4. Wdrożenie w chmurze\ndeploy.sh]
