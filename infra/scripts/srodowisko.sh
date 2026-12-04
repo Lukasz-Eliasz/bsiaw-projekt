@@ -7,6 +7,7 @@
 #   ./infra/scripts/srodowisko.sh wlacz       uruchamia baze i cala aplikacje (ok. 25 min)
 #   ./infra/scripts/srodowisko.sh wylacz      usuwa warstwe obliczeniowa i zatrzymuje baze
 #   ./infra/scripts/srodowisko.sh wdroz v3    buduje obraz v3 i wdraza go bez przerwy w dzialaniu
+#                                             (przy wylaczonym srodowisku tylko publikuje i zapisuje wersje)
 #
 # Wymaga: az (zalogowane), terraform, jq, curl; do "wdroz" takze docker.
 # Lokalnie przed zmianami pyta o potwierdzenie; w GitHub Actions (CI=true) nie pyta.
@@ -250,15 +251,26 @@ case "$CMD" in
   wdroz)
     NEW=${2:-}
     [[ $NEW =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "podaj tag nowej wersji, np. v3"
-    compute_running || die "srodowisko jest wylaczone; najpierw uruchom: wlacz"
     command -v docker >/dev/null || die "brak programu docker"
-    log "Budowanie i wysylanie obrazu $NEW"
+    log "Wysylanie obrazu $NEW do ACR"
     ./infra/scripts/push-image.sh "$NEW"
-    kv_allow_my_ip
-    # Nowy tag uruchamia ponownie zadanie migracji bazy (ACI); nowe maszyny dostana nowy obraz.
-    tf_apply -var app_running=true -var "app_image_tag=$NEW"
-    rolling_restart "$NEW"
-    check_site || die "strona nie odpowiada poprawnie"
-    log "Wdrozono wersje $NEW (poprzednio $TAG)"
+    if compute_running; then
+      kv_allow_my_ip
+      # Nowy tag uruchamia ponownie zadanie migracji bazy (ACI); nowe maszyny dostana nowy obraz.
+      tf_apply -var app_running=true -var "app_image_tag=$NEW"
+      rolling_restart "$NEW"
+      check_site || die "strona nie odpowiada poprawnie"
+      log "Wdrozono wersje $NEW (poprzednio $TAG)"
+    else
+      # Srodowisko wylaczone (poza zajeciami): nie wlaczamy drogiej warstwy obliczeniowej,
+      # tylko zapisujemy nowa wersje w stanie Terraform. Uruchomi ja najblizsze "wlacz".
+      log "Srodowisko jest wylaczone: zapisuje wersje $NEW do uruchomienia przy wlaczeniu"
+      DB_BEFORE=$(db_wait_stable)
+      db_start   # odczyt stanu Terraform wymaga dzialajacej bazy
+      kv_allow_my_ip
+      tf_apply -var app_running=false -var "app_image_tag=$NEW"
+      if [ "$DB_BEFORE" = Stopped ]; then db_stop; fi
+      log "Wersja $NEW opublikowana i zapisana (poprzednio $TAG); zostanie uruchomiona przy wlaczeniu"
+    fi
     ;;
 esac

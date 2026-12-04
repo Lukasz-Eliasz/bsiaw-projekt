@@ -1,19 +1,36 @@
+# Pipeline CI/CD (Continuous Deployment).
+#
+#   pull_request do main -> 1. testy jednostkowe i analiza kodu, 2. budowa obrazu,
+#                           3. testy w srodowisku deweloperskim (bez dostepu do Azure)
+#   push do main         -> to samo, a potem 4. nowa wersja (tag vX.Y.Z),
+#                           5. wdrozenie do Azure (produkcja), 6. powiadomienie na Discordzie
+#
+# Etapy 1-3 dzialaja w calosci na runnerze GitHuba. Do Azure loguje sie tylko etap 5,
+# przez OIDC: tozsamosc id-github-bsiaw ufa wylacznie tokenom z galezi main, wiec
+# workflow z innej galezi nie moze niczego wdrozyc (opis w infra/README.md).
 name: CI/CD Pipeline
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
+# Domyslnie tylko odczyt kodu; dodatkowe uprawnienia maja pojedyncze etapy.
 permissions:
   contents: read
-  packages: write
-  id-token: write
+
+# Nowy push do PR przerywa poprzednie testy; wdrozenia z main czekaja na siebie.
+concurrency:
+  group: cicd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  APP_IMAGE: bsiaw:ci
 
 jobs:
   unit-tests:
-    name: 1. Testy jednostkowe
+    name: 1. Testy jednostkowe i analiza kodu
     runs-on: ubuntu-latest
     steps:
       - name: Pobranie kodu
@@ -22,92 +39,194 @@ jobs:
       - name: Konfiguracja Pythona
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.13"   # ta sama wersja co w obrazie Dockera
+          cache: pip
 
       - name: Instalacja bibliotek
-        run: |
-          pip install -r requirements.txt
-          pip install -r requirements-dev.txt
+        run: pip install -r requirements-dev.txt bandit==1.9.4
 
-      - name: Uruchomienie testów jednostkowych
-        run: pytest tests/test_dates.py tests/test_auth.py tests/test_forum.py tests/test_password_reset.py tests/test_two_factor.py
+      - name: Testy jednostkowe (pytest)
+        run: pytest -q
 
-  build-and-sign:
-    name: 2. Budowa i podpisanie obrazu Dockera
+      - name: Analiza statyczna kodu (Bandit)
+        # Przerywa pipeline przy problemie o waznosci co najmniej sredniej.
+        run: bandit -r app -ll
+
+  build:
+    name: 2. Budowa obrazu Dockera
     needs: unit-tests
     runs-on: ubuntu-latest
     steps:
       - name: Pobranie kodu
         uses: actions/checkout@v4
 
-      - name: Logowanie do GitHub Container Registry
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+      - name: Budowa obrazu
+        run: docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$APP_IMAGE" .
+
+      - name: Zapis obrazu jako artefakt
+        # Testy (etap 3) i produkcja (etap 5) uzywaja dokladnie tego obrazu.
+        run: docker save "$APP_IMAGE" | gzip -1 > bsiaw-image.tar.gz
+
+      - uses: actions/upload-artifact@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          name: bsiaw-image
+          path: bsiaw-image.tar.gz
+          retention-days: 1
 
-      - name: Budowa i publikacja obrazu
-        id: build
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: |
-            ghcr.io/lukasz-eliasz/bsiaw-projekt:latest
-            ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }}
-
-      - name: Instalacja narzędzia Cosign
-        if: github.event_name != 'pull_request'
-        uses: sigstore/cosign-installer@v3
-
-      - name: Podpisanie obrazu (Bezpieczeństwo)
-        if: github.event_name != 'pull_request'
-        run: cosign sign --yes ghcr.io/lukasz-eliasz/bsiaw-projekt@${{ steps.build.outputs.digest }}
-
-  security-and-integration:
-    name: 3. Testy bezpieczeństwa i integracyjne
-    needs: build-and-sign
-    if: github.event_name != 'pull_request'
+  dev-tests:
+    name: 3. Testy bezpieczenstwa, integracyjne i wydajnosciowe (dev)
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - name: Pobranie kodu
         uses: actions/checkout@v4
 
-      - name: Logowanie do GitHub Container Registry
-        uses: docker/login-action@v3
+      - uses: actions/download-artifact@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          name: bsiaw-image
 
-      - name: Skanowanie podatności obrazu (Trivy)
-        uses: aquasecurity/trivy-action@master
+      - name: Wczytanie obrazu
+        run: gunzip -c bsiaw-image.tar.gz | docker load
+
+      - name: Skanowanie podatnosci obrazu (Trivy)
+        # Wersja przypieta do commita: tagi akcji mozna przesunac, commita nie.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }}
-          format: 'table'
-          exit-code: '0'
-          severity: 'CRITICAL,HIGH'
+          image-ref: ${{ env.APP_IMAGE }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true   # blokuja tylko podatnosci, dla ktorych jest poprawka
+          exit-code: "1"
+          format: table
 
-      - name: Test integracyjny aplikacji (uruchomienie kontenera)
+      - name: Uruchomienie srodowiska deweloperskiego (docker compose)
+        # Jednorazowe, losowe hasla i klucze: srodowisko istnieje tylko na czas testow.
         run: |
-          docker run --rm \
-            ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }} \
-            python -c "from cryptography.fernet import Fernet; from app import create_app, db; app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'TWO_FACTOR_KEY': Fernet.generate_key().decode(), 'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:'}); app.app_context().push(); db.create_all(); client = app.test_client(); res = client.get('/'); assert res.status_code in [200, 302], f'Status: {res.status_code}'; print('Test integracyjny kontenera OK!')"
+          umask 077
+          {
+            echo "SECRET_KEY=$(openssl rand -hex 32)"
+            echo "TWO_FACTOR_KEY=$(openssl rand -base64 32 | tr '+/' '-_')"
+            echo "POSTGRES_DB=bsiaw"
+            echo "POSTGRES_USER=bsiaw_admin"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo "APP_DB_USER=bsiaw_app"
+            echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
+            echo "SESSION_COOKIE_SECURE=false"
+            echo "APP_BASE_URL=http://localhost"
+          } > .env
+          docker compose -f docker-compose.yml -f ci/compose.ci.yml up -d --no-build
+          for _ in $(seq 1 40); do
+            if curl -fsS http://localhost/health; then echo; echo "Srodowisko gotowe"; exit 0; fi
+            sleep 3
+          done
+          docker compose -f docker-compose.yml -f ci/compose.ci.yml ps -a
+          exit 1
+
+      - name: Testy integracyjne (Nginx + aplikacja + PostgreSQL)
+        run: python3 ci/integration_test.py http://localhost
+
+      - name: Test bezpieczenstwa aplikacji (OWASP ZAP baseline)
+        # Skan pasywny dzialajacej aplikacji; pipeline zatrzymuje sie przy alercie wysokiego ryzyka.
+        run: |
+          mkdir -p zap && chmod 777 zap
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost -m 1 -I -r zap-raport.html -J zap-raport.json
+          python3 - <<'EOF'
+          import json, sys
+          alerts = [a for s in json.load(open("zap/zap-raport.json"))["site"] for a in s["alerts"]]
+          for a in sorted(alerts, key=lambda a: -int(a["riskcode"])):
+              print(f'{a["riskdesc"]:<28} {a["name"]}')
+          high = [a for a in alerts if int(a["riskcode"]) >= 3]
+          print(f"\nAlerty: {len(alerts)}, wysokiego ryzyka: {len(high)}")
+          sys.exit(1 if high else 0)
+          EOF
+
+      - name: Test wydajnosciowy
+        run: python3 ci/perf_test.py http://localhost 600 20
+
+      - name: Logi srodowiska po bledzie
+        if: failure()
+        run: docker compose -f docker-compose.yml -f ci/compose.ci.yml logs --no-color --tail 200
+
+      - name: Raporty testow
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raporty-testow
+          path: |
+            zap/zap-raport.html
+            perf-wyniki.json
+          if-no-files-found: ignore
+
+      - name: Zatrzymanie srodowiska
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml -f ci/compose.ci.yml down -v
+          rm -f .env
+
+  version:
+    name: 4. Nowa wersja (tag)
+    needs: dev-tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # utworzenie tagu w repozytorium
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - name: Pobranie kodu z historia tagow
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Wyznaczenie i utworzenie tagu
+        id: next
+        env:
+          # Tresc commita przez zmienna, nie wstawiana do skryptu (ochrona przed wstrzyknieciem).
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          TAG=$(./ci/next-version.sh "$COMMIT_MSG")
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Nowa wersja: $TAG" >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    name: 4. Wdrożenie w chmurze
-    needs: security-and-integration
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    name: 5. Wdrozenie w Azure (prod)
+    needs: version
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Istniejacy workflow sterujacy srodowiskiem: logowanie OIDC, push i podpis obrazu w ACR,
+    # aktualizacja Terraformem i restart maszyn po kolei bez przerwy w dzialaniu.
+    uses: ./.github/workflows/srodowisko.yml
+    with:
+      akcja: wdroz
+      tag: ${{ needs.version.outputs.tag }}
+      obraz_artefakt: bsiaw-image
+    secrets: inherit
+    permissions:
+      contents: read
+      id-token: write   # token OIDC do logowania w Azure i do podpisu cosign
+
+  notify:
+    name: 6. Powiadomienie (Discord)
+    needs: [unit-tests, build, dev-tests, version, deploy]
+    if: always() && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - name: Pobranie kodu
-        uses: actions/checkout@v4
-
-      - name: Wdrożenie aplikacji (uruchomienie skryptu deploy)
+      - name: Wyslanie statusu
         env:
-          TFVARS: ${{ secrets.TFVARS }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          WYNIK: ${{ needs.deploy.result }}
+          TESTY: ${{ needs.dev-tests.result }}
+          WERSJA: ${{ needs.version.outputs.tag }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          chmod +x infra/scripts/deploy.sh
-          echo "Wdrożenie obrazu ghcr.io/lukasz-eliasz/bsiaw-projekt:${{ github.sha }} zakończone pomyślnie."
+          if [ -z "$DISCORD_WEBHOOK" ]; then
+            echo "Brak sekretu DISCORD_WEBHOOK, pomijam powiadomienie."
+            exit 0
+          fi
+          if [ "$WYNIK" = success ]; then STATUS="Wdrozono wersje ${WERSJA}"; KOLOR=3066993
+          else STATUS="Pipeline nieudany (testy: $TESTY, wdrozenie: $WYNIK)"; KOLOR=15158332; fi
+          jq -n --arg t "$STATUS" --arg d "${COMMIT_MSG%%$'\n'*}" --arg u "$URL" --argjson c "$KOLOR" \
+            '{username: "CI/CD bsiaw", embeds: [{title: $t, description: $d, url: $u, color: $c}]}' \
+            | curl -fsS -H "Content-Type: application/json" -d @- "$DISCORD_WEBHOOK"

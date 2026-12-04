@@ -6,6 +6,10 @@
 #   wylacz  - usuwa warstwe obliczeniowa i zatrzymuje baze
 #   wdroz   - buduje obraz z galezi main i wdraza go pod podanym tagiem
 #
+# Ten sam workflow wywoluje pipeline CI/CD (cicd.yml, etap 5) jako reusable workflow:
+# akcja wdroz z tagiem wersji i obrazem przetestowanym we wczesniejszych etapach.
+# Obraz jest podpisywany cosignem (bez kluczy, tozsamoscia OIDC workflow) po wyslaniu do ACR.
+#
 # Do Azure workflow loguje sie bez hasel (OIDC) tozsamoscia id-github-bsiaw,
 # ktora ufa tylko tokenom z galezi main tego repozytorium. Konfiguracja: infra/README.md.
 name: Srodowisko Azure
@@ -22,6 +26,20 @@ on:
         description: "Tylko dla akcji wdroz: tag nowej wersji obrazu, np. v3"
         type: string
         required: false
+  workflow_call:
+    inputs:
+      akcja:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: false
+        default: ""
+      obraz_artefakt:
+        description: "Nazwa artefaktu z gotowym obrazem (docker save); pusta = budowa obrazu tutaj"
+        type: string
+        required: false
+        default: ""
   schedule:
     # Codziennie o 23:00 czasu polskiego zimowego (22:00 UTC): wylacza zapomniane
     # srodowisko i zatrzymuje baze, ktora Azure sam uruchamia po 7 dniach.
@@ -31,16 +49,16 @@ permissions:
   contents: read
   id-token: write # token OIDC do logowania w Azure
 
-# Jedno uruchomienie naraz; kolejne czeka, zamiast przerywac trwajace.
-concurrency:
-  group: srodowisko-azure
-  cancel-in-progress: false
-
 jobs:
   srodowisko:
     name: ${{ github.event_name == 'schedule' && 'wylacz (nocne)' || inputs.akcja }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    # Jedno uruchomienie naraz (takze wdrozenie z pipeline'u); kolejne czeka, zamiast przerywac
+    # trwajace. Na poziomie joba, bo tak dziala rowniez przy wywolaniu przez workflow_call.
+    concurrency:
+      group: srodowisko-azure
+      cancel-in-progress: false
     env:
       AKCJA: ${{ github.event_name == 'schedule' && 'wylacz' || inputs.akcja }}
       TAG: ${{ inputs.tag }}
@@ -58,6 +76,23 @@ jobs:
           exit 1
 
       - uses: actions/checkout@v4
+
+      - name: Obraz z pipeline'u CI/CD
+        if: env.AKCJA == 'wdroz' && inputs.obraz_artefakt != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.obraz_artefakt }}
+
+      - name: Wczytanie obrazu
+        if: env.AKCJA == 'wdroz' && inputs.obraz_artefakt != ''
+        run: |
+          gunzip -c bsiaw-image.tar.gz | docker load
+          rm -f bsiaw-image.tar.gz
+          echo "SOURCE_IMAGE=bsiaw:ci" >> "$GITHUB_ENV"
+
+      - name: Instalacja cosign (podpis obrazu)
+        if: env.AKCJA == 'wdroz'
+        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
 
       - name: Logowanie do Azure (OIDC)
         uses: azure/login@v2
@@ -83,6 +118,8 @@ jobs:
           printf '%s\n' "$TFVARS" > infra/terraform/terraform.tfvars
 
       - name: Akcja
+        env:
+          COSIGN_SIGN: "true"
         run: |
           if [ "$AKCJA" = wdroz ]; then
             ./infra/scripts/srodowisko.sh wdroz "$TAG"

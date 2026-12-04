@@ -2,7 +2,7 @@
 
 Projekt z przedmiotu „Bezpieczeństwo serwerów i aplikacji Web": aplikacja webowa
 z rejestracją, logowaniem, resetem hasła, weryfikacją dwuetapową i stroną dostępną
-tylko dla zalogowanych użytkowników.ll
+tylko dla zalogowanych użytkowników.
 
 ## Technologie
 
@@ -319,12 +319,35 @@ nginx/            konfiguracja reverse proxy
   odmowy dostępu) trafiają do logów jako osobne wpisy, bez haseł, kodów i adresów e-mail.
 - Szczegóły błędów trafiają do logów serwera, a użytkownik widzi ogólny komunikat.
 
-## Architektura procesu CI/CDd
+## Proces CI/CD
+
+Pipeline jest w `.github/workflows/cicd.yml` (GitHub Actions) i uruchamia się sam:
+
+- **pull request do `main`**: etapy 1–3, bez dostępu do Azure,
+- **push do `main`** (scalenie PR): etapy 1–6, z wdrożeniem na produkcję.
 
 ```mermaid
 flowchart LR
-    A[Push / PR do main] --> B[1. Testy jednostkowe\npytest]
-    B --> C[2. Budowa obrazu Docker\ni push do GHCR]
-    C --> D[Podpisanie obrazu\nCosign]
-    D --> E[3. Skanowanie Trivy\ni testy integracyjne]
-    E -->|Tylko branch main| F[4. Wdrożenie w chmurze\ndeploy.sh]
+    A[Commit i pull request] --> B[1. Testy jednostkowe\npytest + Bandit]
+    M[Scalenie do main] --> B
+    B --> C[2. Budowa obrazu\nDocker]
+    C --> D[3. Srodowisko dev\nTrivy, testy integracyjne,\nOWASP ZAP, wydajnosc]
+    D -->|tylko push do main| E[4. Wersja vX.Y.Z\ntag w Git]
+    E --> F[5. Logowanie OIDC,\npush do ACR, podpis cosign]
+    F --> G[Terraform + restart\nmaszyn po kolei]
+    G --> H[6. Powiadomienie\nDiscord]
+```
+
+| Etap | Co robi |
+|---|---|
+| 1. Testy jednostkowe i analiza kodu | `pytest` (wszystkie testy) i Bandit; błąd o ważności średniej lub wyższej przerywa pipeline |
+| 2. Budowa obrazu | `docker build`; obraz zapisany jako artefakt i używany w kolejnych etapach bez ponownej budowy |
+| 3. Testy w środowisku dev | Trivy (podatności CRITICAL/HIGH z dostępną poprawką przerywają pipeline), `docker compose` z PostgreSQL i Nginx, `ci/integration_test.py`, OWASP ZAP baseline, `ci/perf_test.py` |
+| 4. Wersja | `ci/next-version.sh`: kolejny tag `vX.Y.Z` (`#minor` lub `#major` w treści commita zmienia wyższy numer) |
+| 5. Wdrożenie | workflow „Srodowisko Azure”, akcja `wdroz`: push obrazu do ACR, podpis i weryfikacja cosign, Terraform i restart maszyn po kolei. Przy wyłączonym środowisku wersja jest tylko publikowana i zapisywana, a uruchamia ją najbliższe `wlacz` |
+| 6. Powiadomienie | wiadomość na Discordzie, jeśli ustawiony jest sekret `DISCORD_WEBHOOK` |
+
+Wdrożyć może tylko gałąź `main`: tożsamość `id-github-bsiaw` w Azure ufa wyłącznie
+tokenom OIDC z tej gałęzi, więc workflow uruchomiony z innej gałęzi nie zaloguje się do Azure.
+Pipeline nie przechowuje żadnych haseł do chmury; środowisko dev dostaje losowe hasła
+generowane przy każdym uruchomieniu.
