@@ -2,7 +2,7 @@
 
 Projekt z przedmiotu „Bezpieczeństwo serwerów i aplikacji Web": aplikacja webowa
 z rejestracją, logowaniem, resetem hasła, weryfikacją dwuetapową i stroną dostępną
-tylko dla zalogowanych użytkowników.
+tylko dla zalogowanych użytkowników.l
 
 ## Technologie
 
