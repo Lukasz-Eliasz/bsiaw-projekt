@@ -1,0 +1,12 @@
+# Nakladka na docker-compose.yml dla pipeline'u CI/CD (srodowisko deweloperskie).
+# Aplikacja i migracje uruchamiaja dokladnie ten obraz, ktory zbudowal etap 2 i ktory
+# po testach trafi do produkcji, zamiast budowac go ponownie.
+#
+#   APP_IMAGE=bsiaw:ci docker compose -f docker-compose.yml -f ci/compose.ci.yml up -d --no-build
+services:
+  migrate:
+    image: ${APP_IMAGE:-bsiaw:ci}
+    pull_policy: never
+  app:
+    image: ${APP_IMAGE:-bsiaw:ci}
+    pull_policy: never
