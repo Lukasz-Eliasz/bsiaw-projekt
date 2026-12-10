@@ -46,11 +46,11 @@ jobs:
 
       - name: Analiza statyczna SAST (Semgrep - wykrywanie CRITICAL/HIGH)
         run: |
-          semgrep scan --config auto --config p/python --config p/flask \
+          semgrep scan --metrics=off --config p/security-audit --config p/python --config p/flask \
             --json -o semgrep-raport.json
           python3 - <<'EOF'
           import json, sys
-          data = json.load(open("semgrep-raport.json"))
+          data = json.load(open("semgrep-raport.json", encoding="utf-8"))
           results = data.get("results", [])
           critical_or_high = [r for r in results if r.get("extra", {}).get("severity") == "ERROR"]
           lines = []
@@ -59,7 +59,8 @@ jobs:
               rule = r.get("check_id", "")
               path = r.get("path", "")
               line = r.get("start", {}).get("line", 0)
-              msg = r.get("extra", {}).get("message", "").splitlines()[0]
+              raw_msg = r.get("extra", {}).get("message", "")
+              msg = raw_msg.splitlines()[0] if raw_msg else "Brak opisu"
               entry = f"[{sev}] {rule} -> {path}:{line} | {msg}"
               print(entry)
               lines.append(entry)
