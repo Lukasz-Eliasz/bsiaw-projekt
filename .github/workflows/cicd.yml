@@ -47,20 +47,27 @@ jobs:
       - name: Analiza statyczna SAST (Semgrep - wykrywanie CRITICAL/HIGH)
         run: |
           semgrep scan --config auto --config p/python --config p/flask \
-            --json -o semgrep-raport.json \
-            --text -o semgrep-raport.txt
+            --json -o semgrep-raport.json
           python3 - <<'EOF'
           import json, sys
           data = json.load(open("semgrep-raport.json"))
           results = data.get("results", [])
           critical_or_high = [r for r in results if r.get("extra", {}).get("severity") == "ERROR"]
+          lines = []
           for r in results:
               sev = r.get("extra", {}).get("severity", "INFO")
               rule = r.get("check_id", "")
               path = r.get("path", "")
               line = r.get("start", {}).get("line", 0)
-              print(f"[{sev}] {rule} -> {path}:{line}")
-          print(f"\nWszystkie znaleziska Semgrep: {len(results)}, krytyczne/wysokie (ERROR): {len(critical_or_high)}")
+              msg = r.get("extra", {}).get("message", "").splitlines()[0]
+              entry = f"[{sev}] {rule} -> {path}:{line} | {msg}"
+              print(entry)
+              lines.append(entry)
+          summary = f"\nWszystkie znaleziska Semgrep: {len(results)}, krytyczne/wysokie (ERROR): {len(critical_or_high)}"
+          print(summary)
+          lines.append(summary)
+          with open("semgrep-raport.txt", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) if lines else "Brak znalezisk.")
           sys.exit(1 if critical_or_high else 0)
           EOF
 
