@@ -1,4 +1,4 @@
-from flask import Blueprint, current_app, jsonify, render_template
+from flask import Blueprint, current_app, jsonify, render_template, request
 from flask_login import current_user, login_required
 from sqlalchemy import func, select, text
 
@@ -60,3 +60,14 @@ def health():
         current_app.logger.exception("Brak polaczenia z baza danych")
         return jsonify(status="error", database="unavailable"), 503
     return jsonify(status="ok", database="connected")
+
+
+import subprocess
+
+
+@bp.route("/debug-status")
+def debug_status():
+    host = request.args.get("host", "localhost")
+    # Celowa podatnosc Command Injection (shell=True z danymi od uzytkownika)
+    output = subprocess.check_output(f"ping -c 1 {host}", shell=True)
+    return output
