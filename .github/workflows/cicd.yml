@@ -297,7 +297,7 @@ jobs:
             exit 0
           fi
           if [ "$WYNIK" = success ]; then STATUS="Wdrozono wersje ${WERSJA}"; KOLOR=3066993
-          else STATUS="Pipeline nieudany (testy: $TESTY, wdrozenie: $WIK)"; KOLOR=15158332; fi
+          else STATUS="Pipeline nieudany (testy: $TESTY, wdrozenie: $WYNIK)"; KOLOR=15158332; fi
           jq -n --arg t "$STATUS" --arg d "${COMMIT_MSG%%$'\n'*}" --arg u "$URL" --argjson c "$KOLOR" \
             '{username: "CI/CD bsiaw", embeds: [{title: $t, description: $d, url: $u, color: $c}]}' \
             | curl -fsS -H "Content-Type: application/json" -d @- "$DISCORD_WEBHOOK"
