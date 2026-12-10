@@ -201,8 +201,9 @@ jobs:
         # Aktywny skan dzialajacej aplikacji na runnerze (bez ingerencji w produkcje).
         run: |
           mkdir -p zap && chmod 777 zap
+          cp ci/zap-rules.tsv zap/zap-rules.tsv
           docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
-            zap-full-scan.py -t http://localhost -m 1 -T 5 -I -r zap-raport.html -J zap-raport.json
+            zap-full-scan.py -t http://localhost -m 1 -T 5 -c zap-rules.tsv -I -r zap-raport.html -J zap-raport.json
           python3 - <<'EOF'
           import json, sys
           alerts = [a for s in json.load(open("zap/zap-raport.json"))["site"] for a in s["alerts"]]
