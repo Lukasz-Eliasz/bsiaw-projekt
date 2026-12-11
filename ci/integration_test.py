@@ -1,7 +1,7 @@
 """Test integracyjny srodowiska deweloperskiego (docker compose: Nginx + aplikacja + PostgreSQL).
 
 Sprawdza dzialajaca aplikacje z zewnatrz, tak jak uzytkownik: przez Nginx, z prawdziwa baza
-i wlaczona ochrona CSRF. Uruchamiany w pipeline CI/CD po starcie srodowiska:
+i wlaczona ochrona CSRF, w tym odpornosc na podatnosc IDOR. Uruchamiany w pipeline CI/CD:
 
     python ci/integration_test.py http://localhost
 
@@ -27,16 +27,21 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # przekierowanie zwracamy jako odpowiedz 3xx
 
 
-jar = http.cookiejar.CookieJar()
-opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
+def make_opener():
+    jar = http.cookiejar.CookieJar()
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
+
+
+opener = make_opener()
 failures = 0
 
 
-def request(path: str, data: dict | None = None):
+def request(path: str, data: dict | None = None, custom_opener=None):
+    active_opener = custom_opener or opener
     body = urllib.parse.urlencode(data).encode() if data is not None else None
     req = urllib.request.Request(BASE + path, data=body)
     try:
-        with opener.open(req, timeout=15) as resp:
+        with active_opener.open(req, timeout=15) as resp:
             return resp.status, resp.headers, resp.read().decode()
     except urllib.error.HTTPError as err:
         return err.code, err.headers, err.read().decode()
@@ -94,8 +99,55 @@ check("Logowanie blednym haslem: odrzucone", status == 401, f"HTTP {status}")
 _, _, html = request("/login")
 status, _, _ = request("/login", {"csrf_token": csrf_token(html), "email": EMAIL, "password": PASSWORD})
 check("Logowanie poprawnym haslem", status == 302, f"HTTP {status}")
-status, _, _ = request("/forum/")
+status, _, forum_html = request("/forum/")
 check("GET /forum/ po zalogowaniu", status == 200, f"HTTP {status}")
+
+# 8. Test DAST / bezpieczenstwa biznesowego: ochrona przed IDOR (uzytkownik B modyfikuje zasob uzytkownika A).
+status, headers, _ = request("/forum/", {
+    "csrf_token": csrf_token(forum_html),
+    "category": "Obiady",
+    "title": "Przepis testowy IDOR",
+    "content": "Skladniki: woda, maka, sol. Przygotowanie: dokladnie wymieszac i upiec w piekarniku.",
+})
+location = headers.get("Location", "")
+recipe_match = re.search(r"/forum/(\d+)", location)
+recipe_id = recipe_match.group(1) if recipe_match else "1"
+check("Utworzenie przepisu przez uzytkownika A", status == 302 and bool(recipe_match), f"HTTP {status}, {location}")
+
+# Rejestracja i logowanie drugiego uzytkownika (atakujacy B)
+opener_b = make_opener()
+user_b = "ci-b-" + secrets.token_hex(4)
+email_b = f"{user_b}@example.com"
+pass_b = "Ci-B-" + secrets.token_urlsafe(18)
+
+_, _, reg_b_html = request("/register", custom_opener=opener_b)
+request("/register", {
+    "csrf_token": csrf_token(reg_b_html), "username": user_b, "email": email_b,
+    "password": pass_b, "confirm": pass_b,
+}, custom_opener=opener_b)
+_, _, login_b_html = request("/login", custom_opener=opener_b)
+request("/login", {
+    "csrf_token": csrf_token(login_b_html), "email": email_b, "password": pass_b,
+}, custom_opener=opener_b)
+_, _, forum_b_html = request("/forum/", custom_opener=opener_b)
+csrf_b = csrf_token(forum_b_html)
+
+# Uzytkownik B probuje podejrzec formularz edycji, nadpisac oraz usunac przepis uzytkownika A
+status_edit_get, _, _ = request(f"/forum/{recipe_id}/edit", custom_opener=opener_b)
+check("IDOR: GET /forum/<id>/edit cudzego przepisu odrzucony (403)", status_edit_get == 403, f"HTTP {status_edit_get}")
+
+status_edit_post, _, _ = request(f"/forum/{recipe_id}/edit", {
+    "csrf_token": csrf_b,
+    "category": "Obiady",
+    "title": "Zhakowany tytul",
+    "content": "Tresc podmieniona przez nieuprawnionego uzytkownika w tescie IDOR.",
+}, custom_opener=opener_b)
+check("IDOR: POST /forum/<id>/edit cudzego przepisu odrzucony (403)", status_edit_post == 403, f"HTTP {status_edit_post}")
+
+status_del_post, _, _ = request(f"/forum/{recipe_id}/delete", {
+    "csrf_token": csrf_b,
+}, custom_opener=opener_b)
+check("IDOR: POST /forum/<id>/delete cudzego przepisu odrzucony (403)", status_del_post == 403, f"HTTP {status_del_post}")
 
 print(f"\nWynik: {'wszystkie testy zaliczone' if failures == 0 else f'{failures} nieudanych'}")
 sys.exit(1 if failures else 0)
