@@ -11,10 +11,12 @@
         <span class="comment-date">{{ when(c.created_at) }}{% if c.updated_at %} · edytowano {{ when(c.updated_at) }}{% endif %}</span>
     </div>
     <p class="comment-text">{{ c.content }}</p>
-    {% if c.user_id == current_user.id %}
+    {% if can_delete(current_user, c) %}
         <div class="inline-actions">
-            <a href="{{ url_for('forum.edit_comment', comment_id=c.id) }}">Edytuj {{ label }}</a>
-            <a class="link-danger" href="{{ url_for('forum.delete_comment', comment_id=c.id) }}">Usuń {{ label }}</a>
+            {% if can_edit(current_user, c) %}
+                <a href="{{ url_for('forum.edit_comment', comment_id=c.id) }}">Edytuj {{ label }}</a>
+            {% endif %}
+            <a class="link-danger" href="{{ url_for('forum.delete_comment', comment_id=c.id) }}">Usuń {{ label }}{% if not can_edit(current_user, c) %} (moderacja){% endif %}</a>
         </div>
     {% endif %}
 {% endmacro %}
@@ -34,10 +36,12 @@
         </p>
         <div class="recipe-content">{{ recipe.content }}</div>
 
-        {% if recipe.user_id == current_user.id %}
+        {% if can_delete(current_user, recipe) %}
             <div class="owner-actions">
-                <a class="btn btn-secondary btn-small" href="{{ url_for('forum.edit_recipe', recipe_id=recipe.id) }}">Edytuj przepis</a>
-                <a class="btn btn-danger btn-small" href="{{ url_for('forum.delete_recipe', recipe_id=recipe.id) }}">Usuń przepis</a>
+                {% if can_edit(current_user, recipe) %}
+                    <a class="btn btn-secondary btn-small" href="{{ url_for('forum.edit_recipe', recipe_id=recipe.id) }}">Edytuj przepis</a>
+                {% endif %}
+                <a class="btn btn-danger btn-small" href="{{ url_for('forum.delete_recipe', recipe_id=recipe.id) }}">Usuń przepis{% if not can_edit(current_user, recipe) %} (moderacja){% endif %}</a>
             </div>
         {% endif %}
     </article>

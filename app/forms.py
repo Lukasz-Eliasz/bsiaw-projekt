@@ -308,3 +308,22 @@ class DeleteActionForm(FlaskForm):
     """Formularz usuwania zabezpieczony tokenem CSRF."""
 
     submit = SubmitField("Usuń")
+
+ROLE_LABELS = {"user": "Użytkownik", "moderator": "Moderator", "admin": "Administrator"}
+
+
+class RoleForm(FlaskForm):
+    """Zmiana roli uzytkownika w panelu administratora. Tylko role z listy ROLES."""
+
+    role = SelectField(
+        "Rola",
+        choices=list(ROLE_LABELS.items()),
+        validators=[DataRequired(message="Wybierz rolę.")],
+    )
+    submit = SubmitField("Zapisz rolę")
+
+
+class BlockForm(FlaskForm):
+    """Blokowanie i odblokowanie konta: sam przycisk, chroniony tokenem CSRF."""
+
+    submit = SubmitField("Zablokuj")

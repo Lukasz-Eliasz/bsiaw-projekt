@@ -5,6 +5,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
 from . import audit
+from .permissions import can_delete, can_edit, deny
 from .extensions import db
 from .forms import RECIPE_CATEGORIES, CommentForm, DeleteActionForm, RecipeForm
 from .models import Recipe, RecipeComment
@@ -22,6 +23,12 @@ def _ensure_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt
+
+
+def _log_moderation(event: str, content, **fields) -> None:
+    """Usuniecie cudzej tresci przez moderatora zawsze zostawia slad w dzienniku."""
+    if content.user_id != current_user.id:
+        audit.warning(event, user_id=current_user.id, role=current_user.role, author_id=content.user_id, **fields)
 
 
 def _is_rate_limited(user_id: int) -> bool:
@@ -204,8 +211,8 @@ def edit_recipe(recipe_id: int):
     recipe = db.session.get(Recipe, recipe_id)
     if recipe is None:
         abort(404)
-    if recipe.user_id != current_user.id:
-        abort(403)
+    if not can_edit(current_user, recipe):
+        deny("not_author", recipe_id=recipe.id)
 
     form = RecipeForm(obj=recipe)
     if form.validate_on_submit():
@@ -227,8 +234,8 @@ def delete_recipe(recipe_id: int):
     recipe = db.session.get(Recipe, recipe_id)
     if recipe is None:
         abort(404)
-    if recipe.user_id != current_user.id:
-        abort(403)
+    if not can_delete(current_user, recipe):
+        deny("not_author_or_moderator", recipe_id=recipe.id)
 
     form = DeleteActionForm()
     if request.method == "GET":
@@ -248,6 +255,7 @@ def delete_recipe(recipe_id: int):
     if not form.validate_on_submit():
         abort(400)
 
+    _log_moderation("recipe_deleted_by_moderator", recipe, recipe_id=recipe.id)
     db.session.delete(recipe)
     db.session.commit()
     flash("Przepis został usunięty.", "info")
@@ -260,8 +268,8 @@ def edit_comment(comment_id: int):
     comment = db.session.get(RecipeComment, comment_id)
     if comment is None:
         abort(404)
-    if comment.user_id != current_user.id:
-        abort(403)
+    if not can_edit(current_user, comment):
+        deny("not_author", comment_id=comment.id)
 
     form = CommentForm(obj=comment)
     if form.validate_on_submit():
@@ -281,8 +289,8 @@ def delete_comment(comment_id: int):
     comment = db.session.get(RecipeComment, comment_id)
     if comment is None:
         abort(404)
-    if comment.user_id != current_user.id:
-        abort(403)
+    if not can_delete(current_user, comment):
+        deny("not_author_or_moderator", comment_id=comment.id)
 
     form = DeleteActionForm()
     if request.method == "GET":
@@ -302,6 +310,7 @@ def delete_comment(comment_id: int):
         abort(400)
 
     recipe_id = comment.recipe_id
+    _log_moderation("comment_deleted_by_moderator", comment, comment_id=comment.id, recipe_id=recipe_id)
     db.session.delete(comment)
     db.session.commit()
     flash("Komentarz został usunięty.", "info")

@@ -165,5 +165,14 @@ status_del_post, _, _ = request(f"/forum/{recipe_id}/delete", {
 }, custom_opener=opener_b)
 check("IDOR: POST /forum/<id>/delete cudzego przepisu odrzucony (403)", status_del_post == 403, f"HTTP {status_del_post}")
 
+# 9. RBAC: panel administratora niedostepny dla zwyklego uzytkownika i dla niezalogowanego,
+# a proba nadania sobie roli administratora jest odrzucana.
+status, _, _ = request("/admin/", custom_opener=opener_b)
+check("RBAC: GET /admin/ jako zwykly uzytkownik odrzucony (403)", status == 403, f"HTTP {status}")
+status, _, _ = request("/admin/", custom_opener=make_opener())
+check("RBAC: GET /admin/ bez logowania odrzucony (403)", status == 403, f"HTTP {status}")
+status, _, _ = request("/admin/users/1/role", {"csrf_token": csrf_b, "u1-role": "admin"}, custom_opener=opener_b)
+check("RBAC: POST zmiany roli jako zwykly uzytkownik odrzucony (403)", status == 403, f"HTTP {status}")
+
 print(f"\nWynik: {'wszystkie testy zaliczone' if failures == 0 else f'{failures} nieudanych'}")
 sys.exit(1 if failures else 0)

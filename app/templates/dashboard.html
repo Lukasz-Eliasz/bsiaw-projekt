@@ -24,6 +24,10 @@
                     <dd>{{ current_user.email }}</dd>
                 </div>
                 <div>
+                    <dt>Rola</dt>
+                    <dd>{{ role_labels[current_user.role] }}</dd>
+                </div>
+                <div>
                     <dt>Konto utworzone</dt>
                     <dd>{{ current_user.created_at.strftime("%d.%m.%Y, %H:%M") }} UTC</dd>
                 </div>

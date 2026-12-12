@@ -476,3 +476,12 @@ code.secret { display: inline-block; font-size: 0.95rem; letter-spacing: 0.04em;
 ul.recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; padding: 16px 20px; margin: 16px 0 24px; list-style: none; background: var(--surface-warm); border-radius: 6px; }
 ul.recovery-codes code { font-size: 1.05rem; letter-spacing: 0.06em; }
 .tile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Panel administratora */
+.admin-table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.admin-table th, .admin-table td { padding: 10px 14px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); }
+.admin-table th { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); }
+.admin-table tr:last-child td { border-bottom: none; }
+.admin-inline-form { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; }
+.admin-inline-form select { padding: 4px 6px; }

@@ -37,11 +37,12 @@ def create_app(test_config: dict | None = None) -> Flask:
     csrf.init_app(app)
     login_manager.init_app(app)
 
-    from . import account, auth, forum, main, models  # noqa: F401  (models rejestruje tabele)
+    from . import account, admin, auth, forum, main, models  # noqa: F401  (models rejestruje tabele)
     from .cli import register_cli
     from .dates import register_date_filters
     from .errors import register_error_handlers
-    from .forms import LogoutForm
+    from .forms import ROLE_LABELS, LogoutForm
+    from .permissions import can_delete, can_edit
     from .proxy import configure_proxy
     from .samesite import register_samesite_bounce
     from .security_headers import register_security_headers
@@ -51,6 +52,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(auth.bp)
     app.register_blueprint(account.bp)
     app.register_blueprint(forum.bp)
+    app.register_blueprint(admin.bp)
+    # Te same reguly uprawnien w widokach i w szablonach (ktore przyciski pokazac).
+    app.jinja_env.globals.update(can_edit=can_edit, can_delete=can_delete, role_labels=ROLE_LABELS)
     register_error_handlers(app)
     register_date_filters(app)
     register_samesite_bounce(app)

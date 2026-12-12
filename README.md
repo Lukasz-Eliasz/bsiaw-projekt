@@ -283,6 +283,18 @@ nginx/            konfiguracja reverse proxy
   stronie. Taką nawigację (nagłówki `Sec-Fetch-Site: cross-site`, `Sec-Fetch-Mode: navigate`)
   aplikacja przeładowuje jednorazowo z własnej strony (meta refresh, bez JavaScriptu),
   więc użytkownik zostaje zalogowany, a sesja nie jest nadpisywana (`app/samesite.py`).
+- Kontrola dostępu oparta na rolach (RBAC, `app/permissions.py`): `user` edytuje i usuwa
+  tylko własne wpisy, `moderator` może też usuwać cudze przepisy i komentarze (ale ich
+  nie edytuje), `admin` ma panel `/admin` (zmiana ról, blokowanie kont). Panel wymaga
+  roli administratora **i** włączonej weryfikacji dwuetapowej; niezalogowany i zwykły
+  użytkownik dostają 403. Dozwolone role pilnuje też baza (ograniczenie `CHECK`).
+  Każda odmowa dostępu (`access_denied`), usunięcie cudzej treści i zmiana roli lub blokady
+  trafia do dziennika zdarzeń bezpieczeństwa.
+- Zablokowane konto nie może się zalogować, a jego sesje wygasają od razu
+  (zwiększenie `session_version`). Administrator nie zmieni roli ani nie zablokuje siebie.
+- Pierwszego administratora nadaje się poleceniem `flask set-role <email> admin`
+  (lokalnie: `docker compose exec app flask set-role ...`; w Azure przez Bastion na
+  maszynie: `sudo docker exec bsiaw flask set-role ...`).
 - Wszystkie zapytania do bazy przechodzą przez ORM.
 - Każdy formularz, także wylogowanie, jest chroniony tokenem CSRF.
 - Aplikacja łączy się z bazą jako konto z prawami tylko do odczytu i zapisu danych.

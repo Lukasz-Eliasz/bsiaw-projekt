@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Administracja{% endblock %}
+{% block main_class %}account-page{% endblock %}
+{% block content %}
+    <h1>Użytkownicy</h1>
+    <p class="tile-text">
+        Role: <strong>użytkownik</strong> edytuje i usuwa własne wpisy,
+        <strong>moderator</strong> może też usuwać cudze przepisy i komentarze,
+        <strong>administrator</strong> zarządza rolami i blokuje konta.
+        Każda zmiana trafia do dziennika zdarzeń bezpieczeństwa.
+    </p>
+
+    <div class="admin-table-wrap">
+        <table class="admin-table">
+            <thead>
+                <tr>
+                    <th scope="col">Nazwa</th>
+                    <th scope="col">E-mail</th>
+                    <th scope="col">2FA</th>
+                    <th scope="col">Rola</th>
+                    <th scope="col">Konto</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for user in users %}
+                    {% set form = role_forms[user.id] %}
+                    <tr>
+                        <td>{{ user.username }}{% if user.id == current_user.id %} <span class="dt-note">(Ty)</span>{% endif %}</td>
+                        <td>{{ user.email }}</td>
+                        <td>
+                            {% if user.two_factor_enabled %}<span class="badge badge-on">Tak</span>
+                            {% else %}<span class="badge badge-off">Nie</span>{% endif %}
+                        </td>
+                        <td>
+                            {% if user.id == current_user.id %}
+                                {{ role_labels[user.role] }}
+                            {% else %}
+                                <form class="admin-inline-form" method="post" action="{{ url_for('admin.change_role', user_id=user.id) }}">
+                                    {{ form.hidden_tag() }}
+                                    {{ form.role(**{"aria-label": "Rola: " ~ user.username}) }}
+                                    <button type="submit" class="btn btn-secondary btn-small">Zapisz</button>
+                                </form>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if user.is_blocked %}<span class="badge badge-off">Zablokowane</span>
+                            {% else %}<span class="badge badge-on">Aktywne</span>{% endif %}
+                            {% if user.id != current_user.id %}
+                                <form class="admin-inline-form" method="post" action="{{ url_for('admin.toggle_block', user_id=user.id) }}">
+                                    {{ block_form.hidden_tag() }}
+                                    <button type="submit" class="btn btn-small {{ 'btn-secondary' if user.is_blocked else 'btn-danger' }}">
+                                        {{ "Odblokuj" if user.is_blocked else "Zablokuj" }}
+                                    </button>
+                                </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endblock %}

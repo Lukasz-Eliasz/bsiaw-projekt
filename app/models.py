@@ -1,14 +1,23 @@
 from datetime import datetime
 
 from flask_login import UserMixin
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, func
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .extensions import db, login_manager
 
+# Role od najmniejszych do najwiekszych uprawnien (RBAC). Kazda rola ma tez prawa
+# wszystkich rol przed nia: moderator moze to, co user, admin to, co moderator.
+ROLE_USER = "user"
+ROLE_MODERATOR = "moderator"
+ROLE_ADMIN = "admin"
+ROLES = (ROLE_USER, ROLE_MODERATOR, ROLE_ADMIN)
+
 
 class User(UserMixin, db.Model):
     __tablename__ = "users"
+    # Baza sama odrzuci nieznana role, nawet gdyby ominieto walidacje w aplikacji.
+    __table_args__ = (CheckConstraint(f"role IN {ROLES}", name="ck_users_role"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
@@ -39,6 +48,24 @@ class User(UserMixin, db.Model):
         Integer, default=0, server_default="0", nullable=False
     )
     two_factor_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # Rola w systemie uprawnien (RBAC). Nowe konto zawsze dostaje najnizsza.
+    role: Mapped[str] = mapped_column(
+        String(20), default=ROLE_USER, server_default=ROLE_USER, nullable=False
+    )
+    # Konto zablokowane przez administratora: nie moze sie zalogowac, a jego sesje wygasaja.
+    is_blocked: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+
+    @property
+    def is_active(self) -> bool:
+        # Flask-Login nie loguje kont z is_active = False.
+        return not self.is_blocked
+
+    def has_role(self, role: str) -> bool:
+        """Czy uzytkownik ma co najmniej podana role (hierarchia z ROLES)."""
+        return self.role in ROLES and ROLES.index(self.role) >= ROLES.index(role)
 
     def get_id(self) -> str:
         # Identyfikator w ciasteczku sesji zawiera wersje sesji.
@@ -130,6 +157,6 @@ def load_user(session_id: str) -> User | None:
     except ValueError:
         return None
     user = db.session.get(User, user_id)
-    if user is None or user.session_version != version:
+    if user is None or user.session_version != version or user.is_blocked:
         return None
     return user
