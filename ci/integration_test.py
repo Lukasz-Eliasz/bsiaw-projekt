@@ -174,5 +174,39 @@ check("RBAC: GET /admin/ bez logowania odrzucony (403)", status == 403, f"HTTP {
 status, _, _ = request("/admin/users/1/role", {"csrf_token": csrf_b, "u1-role": "admin"}, custom_opener=opener_b)
 check("RBAC: POST zmiany roli jako zwykly uzytkownik odrzucony (403)", status == 403, f"HTTP {status}")
 
+
+# 10. API JSON (/api/v1): zrodlo zadania (CORS), format, schemat i CSRF.
+def api_request(path: str, body: str | None = None, headers: dict | None = None, custom_opener=None):
+    req = urllib.request.Request(BASE + path, data=body.encode() if body is not None else None,
+                                 headers=headers or {}, method="POST" if body is not None else "GET")
+    try:
+        with (custom_opener or opener).open(req, timeout=15) as resp:
+            return resp.status, resp.headers, resp.read().decode()
+    except urllib.error.HTTPError as err:
+        return err.code, err.headers, err.read().decode()
+
+
+api_url = f"/api/v1/recipes/{recipe_id}/comments"
+_, _, detail_html = request(f"/forum/{recipe_id}")
+json_headers = {"Content-Type": "application/json", "X-CSRFToken": csrf_token(detail_html)}
+comment_body = json.dumps({"content": "Komentarz dodany przez API w tescie CI"})
+
+status, headers, _ = api_request(api_url, comment_body, {**json_headers, "Origin": "https://evil.example"})
+check("API: obce zrodlo (Origin) odrzucone (403)",
+      status == 403 and "Access-Control-Allow-Origin" not in headers, f"HTTP {status}")
+status, _, _ = api_request(api_url, comment_body, {**json_headers, "Content-Type": "text/plain"})
+check("API: Content-Type inny niz application/json odrzucony (415)", status == 415, f"HTTP {status}")
+status, _, body = api_request(api_url, json.dumps({"content": "Proba podszycia", "user_id": 1}), json_headers)
+check("API: nieznane pole w JSON odrzucone (400)", status == 400 and "user_id" in body, f"HTTP {status}")
+status, _, _ = api_request(api_url, comment_body, {"Content-Type": "application/json"})
+check("API: brak tokenu CSRF w naglowku odrzucony (400)", status == 400, f"HTTP {status}")
+status, _, body = api_request(api_url, comment_body, json_headers)
+check("API: poprawny komentarz zapisany (201)",
+      status == 201 and json.loads(body)["comment"]["content"].startswith("Komentarz dodany"), f"HTTP {status}")
+status, _, body = api_request(api_url)
+check("API: odczyt komentarzy (200)", status == 200 and len(json.loads(body)["comments"]) >= 1, f"HTTP {status}")
+status, _, _ = api_request(api_url, custom_opener=make_opener())
+check("API: bez logowania odrzucone (401)", status == 401, f"HTTP {status}")
+
 print(f"\nWynik: {'wszystkie testy zaliczone' if failures == 0 else f'{failures} nieudanych'}")
 sys.exit(1 if failures else 0)

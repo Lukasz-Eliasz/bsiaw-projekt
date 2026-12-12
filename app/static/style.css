@@ -485,3 +485,7 @@ ul.recovery-codes code { font-size: 1.05rem; letter-spacing: 0.06em; }
 .admin-table tr:last-child td { border-bottom: none; }
 .admin-inline-form { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; }
 .admin-inline-form select { padding: 4px 6px; }
+
+/* Komunikat po wyslaniu komentarza przez API (static/comments.js) */
+.api-message { margin: 8px 0 0; font-size: 0.9rem; }
+.api-message-ok { color: #245236; }

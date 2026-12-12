@@ -295,6 +295,22 @@ nginx/            konfiguracja reverse proxy
 - Pierwszego administratora nadaje się poleceniem `flask set-role <email> admin`
   (lokalnie: `docker compose exec app flask set-role ...`; w Azure przez Bastion na
   maszynie: `sudo docker exec bsiaw flask set-role ...`).
+- Komunikacja frontend ↔ API (`app/api.py`, `/api/v1/recipes/<id>/comments`, używane przez
+  `static/comments.js` do dodawania komentarzy bez przeładowania strony):
+  - **CORS / źródło żądania**: API odpowiada tylko własnemu źródłu strony i źródłom z
+    `CORS_ALLOWED_ORIGINS` (domyślnie `APP_BASE_URL`). Obcy `Origin` (także w preflight
+    `OPTIONS`) i żądanie oznaczone przez przeglądarkę jako wysłane z innej strony
+    (`Sec-Fetch-Site`) dostają 403. Nigdy `Access-Control-Allow-Origin: *`; zawsze `Vary: Origin`.
+  - **Format**: wymagany `Content-Type: application/json` (inaczej 415), treść musi być
+    obiektem JSON (inaczej 400), limit 64 KB (413).
+  - **Schemat** (pydantic, tryb strict): tylko znane pola (np. dopisane `user_id` czy `role`
+    → 400), typy bez automatycznej konwersji, limity długości i zakresów; treść przechodzi
+    tę samą sanityzację co formularze.
+  - **Sesja i CSRF**: ciasteczko sesji (`SameSite=Strict`) i token CSRF w nagłówku `X-CSRFToken`.
+  - **Odpowiedzi**: zawsze obiekt JSON, błędy w jednym formacie bez szczegółów technicznych
+    i bez odsyłania danych wejściowych; frontend wstawia treść tylko przez `textContent`.
+  - Odrzucone żądania (`api_origin_denied`, `api_validation_failed`, `api_bad_content_type`,
+    `csrf_failed`) trafiają do dziennika zdarzeń bezpieczeństwa.
 - Wszystkie zapytania do bazy przechodzą przez ORM.
 - Każdy formularz, także wylogowanie, jest chroniony tokenem CSRF.
 - Aplikacja łączy się z bazą jako konto z prawami tylko do odczytu i zapisu danych.

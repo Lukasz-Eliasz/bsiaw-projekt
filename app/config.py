@@ -50,6 +50,9 @@ def from_environment() -> dict:
         # Adres strony uzywany w linkach do resetu hasla. Nie budujemy go z naglowka Host,
         # bo atakujacy moglby go podmienic i przechwycic token (password reset poisoning).
         "APP_BASE_URL": os.environ.get("APP_BASE_URL", "http://localhost:8080").rstrip("/"),
+        # Zrodla (scheme://host[:port]), z ktorych przegladarka moze wywolywac API (app/api.py).
+        # Puste: tylko APP_BASE_URL. Kilka po przecinku.
+        "CORS_ALLOWED_ORIGINS": os.environ.get("CORS_ALLOWED_ORIGINS", "").strip(),
         # Klucz do szyfrowania sekretow TOTP i skrotow kodow zapasowych (klucz Fernet).
         # Wygenerujesz go poleceniem:
         # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"

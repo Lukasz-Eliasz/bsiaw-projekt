@@ -3,6 +3,7 @@
 {% from "_time.html" import when %}
 {% block title %}{{ recipe.title }}{% endblock %}
 {% block main_class %}forum-page recipe-page{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='comments.js') }}" defer></script>{% endblock %}
 
 {% macro comment_body(c, label) %}
     <div class="comment-head">
@@ -70,7 +71,7 @@
 
                 <details class="reply-box">
                     <summary>Odpowiedz</summary>
-                    <form method="post" action="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}" novalidate>
+                    <form method="post" action="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}" data-api-url="{{ url_for('api.add_comment', recipe_id=recipe.id) }}" novalidate>
                         {{ form.csrf_token }}
                         <input type="hidden" name="parent_id" value="{{ comment.id }}">
                         <label class="visually-hidden" for="reply-{{ comment.id }}">Twoja odpowiedź</label>
@@ -83,7 +84,7 @@
             <p class="comments-empty">Nikt jeszcze nie skomentował tego przepisu. Twój komentarz może być pierwszy.</p>
         {% endfor %}
 
-        <form class="comment-form" method="post" action="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}" novalidate>
+        <form class="comment-form" method="post" action="{{ url_for('forum.recipe_detail', recipe_id=recipe.id) }}" data-api-url="{{ url_for('api.add_comment', recipe_id=recipe.id) }}" novalidate>
             {{ form.hidden_tag() }}
             {{ field(form.content, rows=4, placeholder="Jak wyszło? Co warto zmienić w przepisie?") }}
             {{ form.submit(class="btn-submit") }}
