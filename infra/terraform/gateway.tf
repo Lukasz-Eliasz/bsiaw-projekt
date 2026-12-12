@@ -102,6 +102,10 @@ locals {
     probe           = "health"
     rewrites        = "headers"
   }
+
+  # Polityka HSTS (RFC 6797) wysylana przez brame. Wymagania listy preload przegladarek:
+  # max-age co najmniej rok, includeSubDomains, preload.
+  hsts_header = "max-age=31536000; includeSubDomains; preload"
 }
 
 resource "azurerm_application_gateway" "main" {
@@ -217,6 +221,19 @@ resource "azurerm_application_gateway" "main" {
       response_header_configuration {
         header_name  = "Server"
         header_value = ""
+      }
+    }
+
+    # HSTS ustawia tez aplikacja (app/security_headers.py), ale tylko gdy rozpozna HTTPS.
+    # Brama konczy TLS, wiec dokleja naglowek do kazdej odpowiedzi z aplikacji niezaleznie
+    # od tego. Wartosc taka sama jak w aplikacji (rok, subdomeny, zgoda na liste preload).
+    rewrite_rule {
+      name          = "hsts"
+      rule_sequence = 120
+
+      response_header_configuration {
+        header_name  = "Strict-Transport-Security"
+        header_value = local.hsts_header
       }
     }
   }

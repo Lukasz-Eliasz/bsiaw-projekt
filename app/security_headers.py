@@ -26,16 +26,49 @@ _STATIC_HEADERS = {
 }
 
 
+# Lista preload przyjmuje tylko domeny z HSTS na co najmniej rok i z includeSubDomains.
+HSTS_PRELOAD_MIN_SECONDS = 31536000
+
+
+def hsts_header_value(seconds: int, include_subdomains: bool, preload: bool) -> str | None:
+    """Wartosc naglowka Strict-Transport-Security albo None, gdy HSTS jest wylaczone.
+
+    - max-age: przez tyle sekund przegladarka laczy sie z domena wylacznie po HTTPS,
+      nawet gdy uzytkownik wpisze http:// albo kliknie taki link,
+    - includeSubDomains: to samo dla wszystkich subdomen (nie da sie podszyc pod
+      niezabezpieczona subdomene, np. przy kradziezy ciasteczek),
+    - preload: zgoda na wpisanie domeny na liste HSTS wbudowana w przegladarki. Wtedy
+      HTTPS obowiazuje juz przy pierwszej wizycie. To wazne u nas, bo port 80 jest
+      zamkniety, a bez HSTS pierwsze wejscie z adresem http:// konczy sie timeoutem.
+      Dyrektywe dodajemy tylko wtedy, gdy naglowek spelnia wymagania listy.
+    """
+    if seconds <= 0:
+        return None
+    parts = [f"max-age={seconds}"]
+    if include_subdomains:
+        parts.append("includeSubDomains")
+        if preload and seconds >= HSTS_PRELOAD_MIN_SECONDS:
+            parts.append("preload")
+    return "; ".join(parts)
+
+
 def register_security_headers(app: Flask) -> None:
+    hsts_value = hsts_header_value(
+        app.config.get("HSTS_SECONDS", 0),
+        app.config.get("HSTS_INCLUDE_SUBDOMAINS", False),
+        app.config.get("HSTS_PRELOAD", False),
+    )
+
     @app.after_request
     def add_security_headers(response):
         for name, value in _STATIC_HEADERS.items():
             response.headers.setdefault(name, value)
 
-        # HSTS tylko na polaczeniu HTTPS: przegladarka zapamieta, zeby nigdy nie laczyc sie po HTTP.
-        hsts_seconds = app.config.get("HSTS_SECONDS", 0)
-        if hsts_seconds and request.is_secure:
-            response.headers.setdefault("Strict-Transport-Security", f"max-age={hsts_seconds}")
+        # HSTS tylko na polaczeniu HTTPS (RFC 6797: przegladarki ignoruja go przy HTTP).
+        # Ten sam naglowek dokleja tez Application Gateway (infra/terraform/gateway.tf),
+        # wiec ochrona nie zalezy od tego, czy aplikacja poprawnie rozpozna HTTPS za brama.
+        if hsts_value and request.is_secure:
+            response.headers.setdefault("Strict-Transport-Security", hsts_value)
 
         # Strony aplikacji zawieraja dane konta i tokeny CSRF, wiec nie moga trafic do cache
         # przegladarki ani Front Doora. Pliki statyczne maja wlasny czas cache.

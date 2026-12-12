@@ -172,18 +172,26 @@ wait_healthy() {
 }
 
 check_site() {
-  local url host ip code
+  local url host ip code hsts
+  local -a resolve=()
   url=$(tf output -raw app_url)
   host=${url#https://}
   ip=$(tf output -raw app_public_ip 2>/dev/null || true)
   # Pytamy bezposrednio o adres bramy, zeby nie zalezec od pamieci podrecznej DNS.
   if [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
-    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 --resolve "$host:443:$ip" "$url/health" || true)
-  else
-    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url/health" || true)
+    resolve=(--resolve "$host:443:$ip")
   fi
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "${resolve[@]}" "$url/health" || true)
   echo "Strona $url: HTTP $code"
-  [ "$code" = 200 ]
+  [ "$code" = 200 ] || return 1
+  # HSTS na stronie glownej: brama i aplikacja musza wymuszac HTTPS (rok, subdomeny, preload).
+  hsts=$(curl -s -o /dev/null -D - --max-time 15 "${resolve[@]}" "$url/" \
+    | tr -d '\r' | grep -i '^strict-transport-security:' | cut -d' ' -f2- || true)
+  echo "Naglowek HSTS: ${hsts:-brak}"
+  if [[ $hsts != *max-age=31536000* || $hsts != *includeSubDomains* || $hsts != *preload* ]]; then
+    echo "Brak poprawnego naglowka Strict-Transport-Security" >&2
+    return 1
+  fi
 }
 
 rolling_restart() {

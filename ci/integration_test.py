@@ -36,10 +36,10 @@ opener = make_opener()
 failures = 0
 
 
-def request(path: str, data: dict | None = None, custom_opener=None):
+def request(path: str, data: dict | None = None, custom_opener=None, headers: dict | None = None):
     active_opener = custom_opener or opener
     body = urllib.parse.urlencode(data).encode() if data is not None else None
-    req = urllib.request.Request(BASE + path, data=body)
+    req = urllib.request.Request(BASE + path, data=body, headers=headers or {})
     try:
         with active_opener.open(req, timeout=15) as resp:
             return resp.status, resp.headers, resp.read().decode()
@@ -72,11 +72,27 @@ check("Naglowek X-Frame-Options: DENY", headers.get("X-Frame-Options") == "DENY"
 check("Naglowek X-Content-Type-Options: nosniff", headers.get("X-Content-Type-Options") == "nosniff")
 check("Brak wersji serwera w naglowku Server", not re.search(r"\d", headers.get("Server", "")),
       headers.get("Server", "brak"))
+# HSTS tylko przez HTTPS (RFC 6797); tu Nginx bez TLS, wiec naglowka nie ma byc.
+# Obecnosc HSTS na produkcji sprawdza infra/scripts/srodowisko.sh po wdrozeniu.
+check("Brak HSTS na polaczeniu HTTP", "Strict-Transport-Security" not in headers)
+
+# 2a. Ciasteczko sesji: HttpOnly i SameSite=Strict (osobny klient, zeby nie mieszac sesji).
+_, headers, _ = request("/register", custom_opener=make_opener())
+session_cookie = next((c for c in headers.get_all("Set-Cookie") or [] if c.startswith("session=")), "")
+check("Ciasteczko sesji z HttpOnly i SameSite=Strict",
+      "HttpOnly" in session_cookie and "SameSite=Strict" in session_cookie,
+      re.sub(r"=[^;]+", "=...", session_cookie, count=1) or "brak ciasteczka")
 
 # 3. Strony forum wymagaja zalogowania.
 status, headers, _ = request("/forum/")
 check("GET /forum/ bez logowania: przekierowanie do logowania",
       status == 302 and "/login" in headers.get("Location", ""), f"HTTP {status}")
+
+# 3a. Klikniecie linku na obcej stronie: ciasteczko Strict nie jest wysylane, wiec aplikacja
+# przeladowuje adres z naszej strony (meta refresh) i nie nadpisuje sesji nowym ciasteczkiem.
+status, headers, body = request("/forum/", headers={"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"})
+check("Wejscie z obcej strony: przeladowanie bez zmiany sesji",
+      status == 200 and 'http-equiv="refresh"' in body and not headers.get("Set-Cookie"), f"HTTP {status}")
 
 # 4. Formularz bez tokenu CSRF jest odrzucany.
 status, _, _ = request("/login", {"email": EMAIL, "password": PASSWORD})

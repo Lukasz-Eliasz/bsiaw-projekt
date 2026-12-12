@@ -277,8 +277,12 @@ nginx/            konfiguracja reverse proxy
 ## Zabezpieczenia
 
 - Hasła są przechowywane wyłącznie jako hashe Argon2id z losową solą.
-- Sesja opiera się na ciasteczku z atrybutami `HttpOnly`, `Secure` i `SameSite=Lax`,
+- Sesja opiera się na ciasteczku z atrybutami `HttpOnly`, `Secure` i `SameSite=Strict`,
   ważnym 30 minut. Po zalogowaniu tworzona jest nowa sesja.
+- Przy `SameSite=Strict` przeglądarka nie wysyła ciasteczka po kliknięciu linku na obcej
+  stronie. Taką nawigację (nagłówki `Sec-Fetch-Site: cross-site`, `Sec-Fetch-Mode: navigate`)
+  aplikacja przeładowuje jednorazowo z własnej strony (meta refresh, bez JavaScriptu),
+  więc użytkownik zostaje zalogowany, a sesja nie jest nadpisywana (`app/samesite.py`).
 - Wszystkie zapytania do bazy przechodzą przez ORM.
 - Każdy formularz, także wylogowanie, jest chroniony tokenem CSRF.
 - Aplikacja łączy się z bazą jako konto z prawami tylko do odczytu i zapisu danych.
@@ -308,7 +312,9 @@ nginx/            konfiguracja reverse proxy
 - Nagłówki bezpieczeństwa ustawia sama aplikacja, więc działają tak samo lokalnie
   i w Azure: `Content-Security-Policy` (tylko zasoby z naszej domeny, bez osadzania
   w ramkach), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy`, `Permissions-Policy`, a przy HTTPS także HSTS (rok).
+  `Referrer-Policy`, `Permissions-Policy`, a przy HTTPS także HSTS
+  (`max-age=31536000; includeSubDomains; preload`). W Azure ten sam nagłówek HSTS
+  dokleja Application Gateway, a `srodowisko.sh` sprawdza go po każdym włączeniu i wdrożeniu.
 - Strony aplikacji mają `Cache-Control: no-store`, więc nie trafiają do cache
   przeglądarki ani Front Doora; pliki statyczne są cache'owane przez godzinę.
 - Limit rozmiaru żądania to 64 KB (kod 413).

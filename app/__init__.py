@@ -16,7 +16,16 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config["FORUM_RATE_LIMIT_WINDOW"] = 60  # Okno czasowe: 60 sekund
     app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600  # pliki statyczne w cache przez godzine
     app.config["HSTS_SECONDS"] = 31536000  # HSTS: rok
+    app.config["HSTS_INCLUDE_SUBDOMAINS"] = True  # HSTS obejmuje tez subdomeny
+    app.config["HSTS_PRELOAD"] = True  # zgoda na wpis domeny na liste preload przegladarek
     app.config["FRONT_DOOR_ID"] = ""
+    # Ciasteczko sesji: stale ustawienia bezpieczenstwa, takie same w testach i na produkcji.
+    # HttpOnly: niedostepne dla JavaScriptu (kradziez sesji przez XSS).
+    # SameSite=Strict: przegladarka nie dolacza go do zadnego zadania wyslanego z obcej
+    # strony, takze do zwyklego klikniecia linku (ochrona przed CSRF). Secure ustawia
+    # konfiguracja (SESSION_COOKIE_SECURE), bo lokalnie bez TLS ciasteczko by nie dzialalo.
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Strict"
     app.config.from_mapping(test_config if test_config is not None else config.from_environment())
     # Zly klucz 2FA wykrywamy przy starcie, a nie dopiero przy pierwszym logowaniu.
     Fernet(app.config["TWO_FACTOR_KEY"])
@@ -34,6 +43,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     from .errors import register_error_handlers
     from .forms import LogoutForm
     from .proxy import configure_proxy
+    from .samesite import register_samesite_bounce
     from .security_headers import register_security_headers
     from .telemetry import init_telemetry
 
@@ -43,6 +53,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(forum.bp)
     register_error_handlers(app)
     register_date_filters(app)
+    register_samesite_bounce(app)
     register_security_headers(app)
     register_cli(app)
 
