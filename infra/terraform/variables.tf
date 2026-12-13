@@ -146,6 +146,18 @@ variable "waf_mode" {
   }
 }
 
+variable "ddos_ip_protection" {
+  description = <<-EOT
+    Azure DDoS IP Protection dla publicznego adresu Application Gateway (ochrona L3/L4
+    z dostrajaniem do ruchu tego adresu, telemetria i alerty ataku). Platna za kazda
+    godzine istnienia adresu (199 USD/mies. liczone na 730 h, ok. 0,27 USD/h); adres
+    istnieje tylko przy wlaczonym srodowisku. false: darmowa, podstawowa ochrona
+    infrastruktury Azure (DDoS Infrastructure Protection).
+  EOT
+  type    = bool
+  default = false
+}
+
 variable "appgw_max_capacity" {
   type    = number
   default = 2

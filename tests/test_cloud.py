@@ -28,10 +28,25 @@ def fd_app():
 
 # --- Naglowki bezpieczenstwa ---------------------------------------------
 
+def test_csp_domyslnie_nic_i_jawne_zrodla(client):
+    directives = dict(
+        part.strip().split(" ", 1) for part in client.get("/").headers["Content-Security-Policy"].split(";")
+    )
+    assert directives["default-src"] == "'none'"
+    for name in ("script-src", "style-src", "img-src", "font-src", "connect-src", "form-action", "base-uri"):
+        assert directives[name] == "'self'", name
+    for name in ("frame-src", "object-src", "frame-ancestors"):
+        assert directives[name] == "'none'", name
+    # Zadnych wyjatkow oslabiajacych ochrone przed XSS.
+    assert "unsafe" not in client.get("/").headers["Content-Security-Policy"]
+
+
 def test_naglowki_bezpieczenstwa(client):
     response = client.get("/")
     csp = response.headers["Content-Security-Policy"]
-    assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
+    assert "default-src 'none'" in csp and "frame-ancestors 'none'" in csp
+    assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert response.headers["Cross-Origin-Embedder-Policy"] == "require-corp"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["Referrer-Policy"] == "same-origin"

@@ -4,7 +4,7 @@
 #   nie ma przekierowania HTTP -> HTTPS),
 # - TLS 1.2+ z certyfikatem z Key Vault,
 # - WAF w trybie Prevention: Microsoft Default Rule Set 2.1 (OWASP) + boty
-#   + limit prob logowania,
+#   + limit prob logowania i ogolny limit zadan z jednego IP,
 # - przekazuje ruch do wewnetrznego Load Balancera L4.
 
 resource "azurerm_web_application_firewall_policy" "main" {
@@ -74,7 +74,29 @@ resource "azurerm_web_application_firewall_policy" "main" {
       }
       operator     = "BeginsWith"
       transforms   = ["Lowercase"]
-      match_values = ["/login", "/register", "/forgot-password", "/reset-password"]
+      match_values = ["/login", "/register", "/forgot-password", "/reset-password", "/account/password"]
+    }
+  }
+
+  # Ogolny limit zadan z jednego adresu IP (wszystkie adresy, wszystkie metody):
+  # ogranicza zalewanie aplikacji zadaniami (DoS w warstwie 7), skanowanie i scraping.
+  # Zwykle korzystanie to kilka-kilkanascie zadan na minute (strona + CSS + JS),
+  # wiec 300/min zostawia duzy zapas, takze dla kilku osob za jednym NAT-em (np. sala).
+  custom_rules {
+    name                 = "LimitAllRequests"
+    priority             = 20
+    rule_type            = "RateLimitRule"
+    action               = "Block"
+    rate_limit_duration  = "OneMin"
+    rate_limit_threshold = 300
+    group_rate_limit_by  = "ClientAddr"
+
+    match_conditions {
+      match_variables {
+        variable_name = "RequestUri"
+      }
+      operator     = "BeginsWith"
+      match_values = ["/"]
     }
   }
 }
@@ -87,7 +109,10 @@ resource "azurerm_public_ip" "appgw" {
   allocation_method   = "Static"
   sku                 = "Standard"
   domain_name_label   = local.dns_label
-  tags                = local.tags
+  # Anti-DDoS (zmienna ddos_ip_protection): Enabled = platna DDoS IP Protection na tym
+  # adresie; VirtualNetworkInherited = domyslna, darmowa ochrona infrastruktury Azure.
+  ddos_protection_mode = var.ddos_ip_protection ? "Enabled" : "VirtualNetworkInherited"
+  tags                 = local.tags
 }
 
 locals {

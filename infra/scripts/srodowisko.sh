@@ -194,6 +194,18 @@ check_site() {
   fi
 }
 
+# Ochrona anti-DDoS publicznego adresu bramy (zmienna Terraform ddos_ip_protection).
+ddos_state() {
+  local mode
+  mode=$(az network public-ip list -g "$RG" \
+    --query "[?starts_with(name, 'pip-appgw')].ddosSettings.protectionMode | [0]" -o tsv 2>/dev/null || true)
+  if [ "$mode" = Enabled ]; then
+    echo "DDoS IP Protection (platna, ok. 0,27 USD/h)"
+  else
+    echo "podstawowa ochrona infrastruktury Azure (bezplatna)"
+  fi
+}
+
 rolling_restart() {
   local tag=$1 vmss image vm out secrets_map
   vmss=$(tf output -raw vmss_name)
@@ -238,7 +250,10 @@ case "$CMD" in
   status)
     if compute_running; then echo "Aplikacja: WLACZONA"; else echo "Aplikacja: wylaczona"; fi
     echo "Baza: $(db_state)"
-    if compute_running; then check_site || true; fi
+    if compute_running; then
+      echo "Anti-DDoS: $(ddos_state)"
+      check_site || true
+    fi
     ;;
 
   wlacz)
@@ -247,6 +262,7 @@ case "$CMD" in
     tf_apply -var app_running=true -var "app_image_tag=$TAG"
     wait_healthy
     check_site || die "strona nie odpowiada poprawnie"
+    echo "Anti-DDoS: $(ddos_state)"
     log "Srodowisko wlaczone. Pamietaj o wylaczeniu po pracy (ok. 0,6 USD za godzine)."
     ;;
 

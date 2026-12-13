@@ -1,17 +1,30 @@
 """Naglowki bezpieczenstwa ustawiane przez aplikacje.
 
-Wczesniej ustawial je Nginx, ale w Azure przed aplikacja stoja Front Door i App Service,
-wiec aplikacja musi je wysylac sama, niezaleznie od tego, co stoi przed nia.
+Aplikacja wysyla je sama, niezaleznie od tego, co stoi przed nia (lokalnie Nginx,
+w Azure Application Gateway).
 """
 from flask import Flask, request
 
+# Zasada "domyslnie nic": default-src 'none' blokuje kazdy rodzaj zasobu, a ponizej
+# jawnie dopuszczamy tylko to, czego strony naprawde uzywaja, i tylko z naszej domeny.
+# Bez 'unsafe-inline' i 'unsafe-eval': wstrzykniety <script> ani atrybut onclick
+# sie nie wykona (ochrona przed XSS nawet przy bledzie w sanityzacji).
 CONTENT_SECURITY_POLICY = "; ".join(
     [
-        "default-src 'self'",     # skrypty, style, obrazki tylko z naszej domeny
-        "object-src 'none'",      # bez wtyczek (Flash, applety)
-        "base-uri 'self'",        # wstrzykniety <base> nie przekieruje linkow
-        "form-action 'self'",     # formularze wysylaja dane tylko do nas
+        "default-src 'none'",      # wszystko zabronione, chyba ze ponizej
+        "script-src 'self'",       # tylko pliki JS z naszej domeny (static/comments.js)
+        "style-src 'self'",        # tylko static/style.css, bez stylow wpisanych w strone
+        "img-src 'self'",          # obrazki z naszej domeny (kod QR do 2FA)
+        "font-src 'self'",         # czcionki tylko od nas (obecnie systemowe)
+        "connect-src 'self'",      # fetch() tylko do naszego API (/api/v1)
+        "frame-src 'none'",        # nie osadzamy cudzych stron w ramkach
+        "object-src 'none'",       # bez wtyczek (Flash, applety)
+        "base-uri 'self'",         # wstrzykniety <base> nie przekieruje linkow
+        "form-action 'self'",      # formularze wysylaja dane tylko do nas
         "frame-ancestors 'none'",  # strony nie da sie osadzic w ramce (clickjacking)
+        # Trusted Types (Chrome, Edge): przegladarka odrzuci przypisanie tekstu do
+        # innerHTML i podobnych miejsc w JS. Nasz skrypt uzywa tylko textContent.
+        "require-trusted-types-for 'script'",
     ]
 )
 
@@ -22,7 +35,10 @@ _STATIC_HEADERS = {
     # same-origin: przy HTTPS ochrona CSRF sprawdza naglowek Referer z naszej strony
     "Referrer-Policy": "same-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
-    "Cross-Origin-Opener-Policy": "same-origin",
+    # Izolacja od innych stron (ochrona m.in. przed atakami typu Spectre i wyciekami miedzy kartami):
+    "Cross-Origin-Opener-Policy": "same-origin",     # obca karta nie dostanie uchwytu do naszej
+    "Cross-Origin-Resource-Policy": "same-origin",   # nasze zasoby moze wczytac tylko nasza strona
+    "Cross-Origin-Embedder-Policy": "require-corp",  # nasze strony wczytuja tylko zasoby, ktore na to pozwalaja
 }
 
 

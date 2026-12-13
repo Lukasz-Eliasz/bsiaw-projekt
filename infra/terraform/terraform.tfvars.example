@@ -25,6 +25,10 @@ app_running = false
 # Certyfikat: "self-signed" na start, "letsencrypt" gdy serwery DNS juz wskazuja na Azure.
 # tls_certificate = "letsencrypt"
 
+# Anti-DDoS: platna Azure DDoS IP Protection na adresie bramy (ok. 0,27 USD/h, tylko przy
+# wlaczonym srodowisku). Po zmianie zaktualizuj sekret TFVARS w GitHub.
+# ddos_ip_protection = true
+
 # Opcjonalnie:
 # monthly_budget_usd = 30
 # team_members = {

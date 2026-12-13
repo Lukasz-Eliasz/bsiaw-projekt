@@ -11,7 +11,7 @@ tylko dla zalogowanych użytkowników.
 | Aplikacja | Python 3.13, Flask |
 | Baza danych | PostgreSQL 17 |
 | ORM i migracje | SQLAlchemy, Alembic |
-| Uwierzytelnianie | Flask-Login, hasła hashowane Argon2id |
+| Uwierzytelnianie | Flask-Login, hasła: Argon2id z solą i pieprzem, polityka zxcvbn |
 | Weryfikacja dwuetapowa | TOTP (pyotp), kody QR, kody zapasowe |
 | Szyfrowanie sekretów 2FA | cryptography (Fernet) |
 | Formularze | Flask-WTF |
@@ -66,6 +66,9 @@ Tabele w bazie tworzą się same przy starcie.
 | `/account/2fa/setup` | Włączenie weryfikacji dwuetapowej |
 | `/account/2fa/disable` | Wyłączenie weryfikacji dwuetapowej |
 | `/account/2fa/recovery-codes` | Nowe kody zapasowe |
+| `/account/password` | Zmiana hasła (obecne hasło, przy 2FA także kod) |
+| `/admin/` | Panel administratora: role i blokowanie kont (rola admin + 2FA) |
+| `/api/v1/recipes/<id>/comments` | API JSON komentarzy (GET, POST) |
 | `/health` | Stan połączenia z bazą |
 
 ## Wiadomości e-mail
@@ -219,6 +222,11 @@ SECURITY {"event": "login_failed", "ip": "203.0.113.7", "user_id": 12, "reason":
 | `two_factor_recovery_code_used` | Użycie kodu zapasowego |
 | `two_factor_enabled`, `two_factor_disabled`, `recovery_codes_regenerated` | Zmiany ustawień 2FA |
 | `password_reset_requested`, `password_reset_completed`, `password_reset_invalid_token` | Reset hasła |
+| `password_changed`, `password_change_bad_password`, `password_change_locked_out` | Zmiana hasła po zalogowaniu |
+| `password_hash_upgraded` | Stary hash bez pieprzu przeliczony przy logowaniu |
+| `access_denied`, `role_changed`, `account_blocked`, `account_unblocked`, `login_blocked_account` | Uprawnienia (RBAC) i blokady kont |
+| `recipe_deleted_by_moderator`, `comment_deleted_by_moderator` | Moderacja treści |
+| `api_origin_denied`, `api_validation_failed`, `api_bad_content_type`, `api_invalid_json` | Odrzucone żądania do API |
 | `csrf_failed`, `http_403`, `http_413`, `forum_rate_limited` | Odrzucone żądania |
 | `origin_access_denied` | Próba wejścia z pominięciem Front Doora |
 
@@ -276,7 +284,21 @@ nginx/            konfiguracja reverse proxy
 
 ## Zabezpieczenia
 
-- Hasła są przechowywane wyłącznie jako hashe Argon2id z losową solą.
+- Hasła są przechowywane wyłącznie jako hashe Argon2id z losową solą i **pieprzem**:
+  przed Argon2id hasło przechodzi przez HMAC-SHA256 z tajnym kluczem `PASSWORD_PEPPER`
+  (w Azure sekret `app-password-pepper` w Key Vault, nigdy w bazie). Wykradziona sama baza
+  nie wystarcza do łamania haseł słownikiem. Zapis `$pepper-v1$argon2id$...` ma numer wersji
+  pieprzu; starsze hashe bez pieprzu są przeliczane przy najbliższym logowaniu
+  (`app/security.py`). Utrata pieprzu = logowanie hasłem niemożliwe (zostaje reset).
+- **Polityka haseł** (`app/password_policy.py`): co najmniej 12 znaków i ocena 4 w zxcvbn
+  (≥ 10¹⁰ prób): odrzucane są popularne hasła, słowa ze słownika, układy klawiatury,
+  powtórzenia, ciągi, nazwa serwisu oraz hasła z nazwą użytkownika lub adresem e-mail.
+  Obowiązuje przy rejestracji, resecie i zmianie hasła. Zgodnie z NIST SP 800-63B (i
+  ustaleniem z prowadzącym) nie wymuszamy okresowej zmiany hasła ani reguł typu
+  „duża litera + cyfra + znak specjalny”.
+- **Zmiana hasła** (`/account/password`): wymaga obecnego hasła (i kodu 2FA, gdy włączone),
+  nowe hasło musi być inne niż obecne; inne urządzenia są wylogowywane, właściciel dostaje
+  e-mail. 5 błędnych obecnych haseł z rzędu = wylogowanie; dodatkowo limit w WAF.
 - Sesja opiera się na ciasteczku z atrybutami `HttpOnly`, `Secure` i `SameSite=Strict`,
   ważnym 30 minut. Po zalogowaniu tworzona jest nowa sesja.
 - Przy `SameSite=Strict` przeglądarka nie wysyła ciasteczka po kliknięciu linku na obcej
@@ -333,14 +355,17 @@ nginx/            konfiguracja reverse proxy
 - Kody zapasowe mają ok. 49 bitów losowości, są jednorazowe, a w bazie przechowywane
   są tylko ich skróty HMAC-SHA256.
 - Strony z kodem QR i kodami zapasowymi mają nagłówek `Cache-Control: no-store`.
-  Kod QR jest obrazkiem z naszej domeny, więc działa z polityką CSP `default-src 'self'`.
+  Kod QR jest obrazkiem z naszej domeny, więc działa z polityką CSP `img-src 'self'`.
 - Wyłączenie weryfikacji dwuetapowej wymaga hasła i kodu.
 - O zmianie hasła oraz włączeniu i wyłączeniu 2FA właściciel konta dostaje e-mail.
 - Baza i aplikacja nie mają wystawionych portów; na zewnątrz dostępny jest tylko Nginx.
 - Nagłówki bezpieczeństwa ustawia sama aplikacja, więc działają tak samo lokalnie
-  i w Azure: `Content-Security-Policy` (tylko zasoby z naszej domeny, bez osadzania
-  w ramkach), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy`, `Permissions-Policy`, a przy HTTPS także HSTS
+  i w Azure: `Content-Security-Policy` w modelu „domyślnie nic” (`default-src 'none'`
+  i jawnie `script-src`, `style-src`, `img-src`, `font-src`, `connect-src` = `'self'`,
+  `frame-src`/`object-src`/`frame-ancestors` = `'none'`, bez `unsafe-inline`/`unsafe-eval`,
+  plus Trusted Types), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`,
+  `Cross-Origin-Resource-Policy`, `Cross-Origin-Embedder-Policy`, a przy HTTPS także HSTS
   (`max-age=31536000; includeSubDomains; preload`). W Azure ten sam nagłówek HSTS
   dokleja Application Gateway, a `srodowisko.sh` sprawdza go po każdym włączeniu i wdrożeniu.
 - Strony aplikacji mają `Cache-Control: no-store`, więc nie trafiają do cache
