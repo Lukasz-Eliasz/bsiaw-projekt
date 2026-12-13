@@ -489,3 +489,6 @@ ul.recovery-codes code { font-size: 1.05rem; letter-spacing: 0.06em; }
 /* Komunikat po wyslaniu komentarza przez API (static/comments.js) */
 .api-message { margin: 8px 0 0; font-size: 0.9rem; }
 .api-message-ok { color: #245236; }
+
+/* Zmiana hasla w kafelku Bezpieczenstwo */
+.tile-row-separated { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }

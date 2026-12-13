@@ -208,5 +208,31 @@ check("API: odczyt komentarzy (200)", status == 200 and len(json.loads(body)["co
 status, _, _ = api_request(api_url, custom_opener=make_opener())
 check("API: bez logowania odrzucone (401)", status == 401, f"HTTP {status}")
 
+# 11. Hasla: polityka i zmiana hasla po zalogowaniu (pieprz dziala na prawdziwej bazie).
+_, _, html = request("/account/password")
+token = csrf_token(html)
+status, _, _ = request("/account/password", {"csrf_token": token, "current_password": PASSWORD,
+                                             "password": "qwertyuiop123", "confirm": "qwertyuiop123"})
+check("Haslo: slabe nowe haslo odrzucone (400)", status == 400, f"HTTP {status}")
+status, _, _ = request("/account/password", {"csrf_token": token, "current_password": PASSWORD + "x",
+                                             "password": PASSWORD + "-nowe", "confirm": PASSWORD + "-nowe"})
+check("Haslo: bledne obecne haslo odrzucone (401)", status == 401, f"HTTP {status}")
+other = make_opener()
+_, _, html_other = request("/login", custom_opener=other)
+request("/login", {"csrf_token": csrf_token(html_other), "email": EMAIL, "password": PASSWORD}, custom_opener=other)
+status, headers, _ = request("/account/password", {"csrf_token": token, "current_password": PASSWORD,
+                                                   "password": PASSWORD + "-nowe", "confirm": PASSWORD + "-nowe"})
+check("Haslo: zmiana hasla (302 na konto)", status == 302 and "/dashboard" in headers.get("Location", ""), f"HTTP {status}")
+status, _, _ = request("/dashboard", custom_opener=other)
+check("Haslo: inne urzadzenie wylogowane po zmianie", status == 302, f"HTTP {status}")
+fresh = make_opener()
+_, _, html_fresh = request("/login", custom_opener=fresh)
+status, _, _ = request("/login", {"csrf_token": csrf_token(html_fresh), "email": EMAIL, "password": PASSWORD}, custom_opener=fresh)
+check("Haslo: stare haslo nie dziala (401)", status == 401, f"HTTP {status}")
+_, _, html_fresh = request("/login", custom_opener=fresh)
+status, _, _ = request("/login", {"csrf_token": csrf_token(html_fresh), "email": EMAIL, "password": PASSWORD + "-nowe"},
+                       custom_opener=fresh)
+check("Haslo: nowe haslo dziala (302)", status == 302, f"HTTP {status}")
+
 print(f"\nWynik: {'wszystkie testy zaliczone' if failures == 0 else f'{failures} nieudanych'}")
 sys.exit(1 if failures else 0)

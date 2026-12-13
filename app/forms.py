@@ -14,6 +14,8 @@ from wtforms import (
 )
 from wtforms.validators import DataRequired, Email, EqualTo, Length, Optional, Regexp, ValidationError
 
+from .password_policy import password_problem
+
 # FlaskForm dodaje do kazdego formularza token CSRF i sprawdza go po stronie serwera.
 
 PASSWORD_MIN = 12
@@ -104,7 +106,29 @@ def _username_field():
     )
 
 
-class RegisterForm(FlaskForm):
+class _PasswordPolicyMixin:
+    """Nowe haslo musi przejsc polityke hasel (app/password_policy.py).
+
+    Formularz rejestracji bierze e-mail i nazwe z wlasnych pol; przy resecie i zmianie
+    hasla widok ustawia je z konta (policy_email, policy_username) przed walidacja.
+    """
+
+    policy_email: str | None = None
+    policy_username: str | None = None
+
+    def _policy_inputs(self) -> tuple[str | None, str | None]:
+        return self.policy_email, self.policy_username
+
+    def validate_password(self, field):
+        if field.errors or not field.data:
+            return  # najpierw dlugosc; jeden komunikat naraz
+        email, username = self._policy_inputs()
+        problem = password_problem(field.data, email=email, username=username)
+        if problem:
+            raise ValidationError(problem)
+
+
+class RegisterForm(_PasswordPolicyMixin, FlaskForm):
     username = _username_field()
     email = EmailField(
         "Adres e-mail",
@@ -134,6 +158,9 @@ class RegisterForm(FlaskForm):
         ],
     )
     submit = SubmitField("Zarejestruj się")
+
+    def _policy_inputs(self):
+        return self.email.data, self.username.data
 
 
 class UsernameForm(FlaskForm):
@@ -207,13 +234,30 @@ def _two_factor_code_field():
     )
 
 
-class ResetPasswordForm(FlaskForm):
+class ResetPasswordForm(_PasswordPolicyMixin, FlaskForm):
     password, confirm = _new_password_fields()
     submit = SubmitField("Ustaw nowe hasło")
 
 
 class ResetPasswordTwoFactorForm(ResetPasswordForm):
     """Reset hasla konta z wlaczonym 2FA: sam dostep do skrzynki nie wystarcza."""
+
+    code = _two_factor_code_field()
+
+
+class ChangePasswordForm(_PasswordPolicyMixin, FlaskForm):
+    """Zmiana hasla zalogowanego uzytkownika: wymaga obecnego hasla."""
+
+    current_password = PasswordField(
+        "Obecne hasło",
+        validators=[DataRequired(message="Podaj obecne hasło."), Length(max=PASSWORD_MAX)],
+    )
+    password, confirm = _new_password_fields()
+    submit = SubmitField("Zmień hasło")
+
+
+class ChangePasswordTwoFactorForm(ChangePasswordForm):
+    """Przy wlaczonym 2FA dodatkowo kod: przejeta sesja nie wystarcza do zmiany hasla."""
 
     code = _two_factor_code_field()
 

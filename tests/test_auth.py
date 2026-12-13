@@ -14,7 +14,8 @@ def test_rejestracja_tworzy_konto(app, client):
 def test_haslo_zapisane_jako_hash_argon2id(app, client):
     register(client)
     user = first_user(app)
-    assert user.password_hash.startswith("$argon2id$")
+    # Argon2id z pieprzem w wersji 1 (app/security.py).
+    assert user.password_hash.startswith("$pepper-v1$argon2id$")
     assert PASSWORD not in user.password_hash
 
 

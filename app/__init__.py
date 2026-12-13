@@ -5,6 +5,7 @@ from flask import Flask
 
 from . import config
 from .extensions import csrf, db, login_manager, migrate
+from .security import PEPPER_MIN_LENGTH
 
 
 def create_app(test_config: dict | None = None) -> Flask:
@@ -27,8 +28,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Strict"
     app.config.from_mapping(test_config if test_config is not None else config.from_environment())
-    # Zly klucz 2FA wykrywamy przy starcie, a nie dopiero przy pierwszym logowaniu.
+    # Zly klucz 2FA lub za krotki pieprz wykrywamy przy starcie, a nie przy pierwszym logowaniu.
     Fernet(app.config["TWO_FACTOR_KEY"])
+    if len(app.config.get("PASSWORD_PEPPER") or "") < PEPPER_MIN_LENGTH:
+        raise RuntimeError(f"PASSWORD_PEPPER musi mieć co najmniej {PEPPER_MIN_LENGTH} znaków")
 
     app.logger.setLevel(logging.INFO)
 

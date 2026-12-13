@@ -57,6 +57,10 @@ def from_environment() -> dict:
         # Wygenerujesz go poleceniem:
         # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
         "TWO_FACTOR_KEY": os.environ["TWO_FACTOR_KEY"],
+        # Pieprz hasel (app/security.py): tajny klucz HMAC, co najmniej 32 znaki, tylko w
+        # Key Vault / .env, nigdy w bazie. Zmiana lub utrata blokuje logowanie wszystkim
+        # kontom z pieprzem (zostaje reset hasla). Wygenerujesz go: openssl rand -hex 32
+        "PASSWORD_PEPPER": os.environ["PASSWORD_PEPPER"],
         # Wysylka e-maili. Puste SMTP_HOST: wiadomosci trafiaja do logow serwera.
         "SMTP_HOST": os.environ.get("SMTP_HOST", ""),
         "SMTP_PORT": int(os.environ.get("SMTP_PORT") or "587"),

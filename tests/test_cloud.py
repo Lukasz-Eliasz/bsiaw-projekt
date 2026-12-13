@@ -185,7 +185,7 @@ def test_tls_do_bazy_ze_zmiennych(monkeypatch):
     from app import config
 
     for name, value in {
-        "SECRET_KEY": "x", "TWO_FACTOR_KEY": "x", "DB_USER": "u", "DB_PASSWORD": "p",
+        "SECRET_KEY": "x", "TWO_FACTOR_KEY": "x", "PASSWORD_PEPPER": "p" * 32, "DB_USER": "u", "DB_PASSWORD": "p",
         "DB_NAME": "bsiaw", "DB_SSLMODE": "verify-full", "DB_SSLROOTCERT": "system",
     }.items():
         monkeypatch.setenv(name, value)
@@ -198,7 +198,7 @@ def test_bez_zmiennych_tls_domyslne_polaczenie(monkeypatch):
 
     for name in ("DB_SSLMODE", "DB_SSLROOTCERT"):
         monkeypatch.delenv(name, raising=False)
-    for name, value in {"SECRET_KEY": "x", "TWO_FACTOR_KEY": "x", "DB_USER": "u", "DB_PASSWORD": "p", "DB_NAME": "b"}.items():
+    for name, value in {"SECRET_KEY": "x", "TWO_FACTOR_KEY": "x", "PASSWORD_PEPPER": "p" * 32, "DB_USER": "u", "DB_PASSWORD": "p", "DB_NAME": "b"}.items():
         monkeypatch.setenv(name, value)
     assert config.from_environment()["SQLALCHEMY_DATABASE_URI"].query == {}
 

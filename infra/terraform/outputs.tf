@@ -33,6 +33,13 @@ output "vmss_name" {
   value = local.running ? azurerm_orchestrated_virtual_machine_scale_set.app[0].name : null
 }
 
+# Tresc /etc/bsiaw/secrets.map (zmienna srodowiskowa => nazwa sekretu w Key Vault).
+# Same nazwy, bez wartosci. srodowisko.sh wgrywa ja na dzialajace maszyny przy wdrozeniu,
+# zeby nowa wersja aplikacji dostala tez sekrety dodane po utworzeniu maszyn.
+output "app_secrets_map" {
+  value = join("", [for env_name, secret_name in local.app_secret_env : "${env_name} ${secret_name}\n"])
+}
+
 output "outbound_ip" {
   description = "Adres, z ktorego maszyny wychodza do Internetu (NAT Gateway)."
   value       = local.running ? azurerm_public_ip.nat[0].ip_address : null

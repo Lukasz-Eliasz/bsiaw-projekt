@@ -54,6 +54,10 @@
             {% else %}
                 <a class="btn btn-primary btn-small" href="{{ url_for('account.two_factor_setup') }}">Włącz</a>
             {% endif %}
+            <div class="tile-row tile-row-separated">
+                <span class="tile-label">Hasło</span>
+                <a class="btn btn-secondary btn-small" href="{{ url_for('account.change_password') }}">Zmień hasło</a>
+            </div>
         </section>
 
         <section class="tile tile-wide" aria-labelledby="tile-activity">

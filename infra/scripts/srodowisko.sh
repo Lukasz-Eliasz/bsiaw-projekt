@@ -195,14 +195,20 @@ check_site() {
 }
 
 rolling_restart() {
-  local tag=$1 vmss image vm out
+  local tag=$1 vmss image vm out secrets_map
   vmss=$(tf output -raw vmss_name)
   image="$(tf output -raw acr_login_server)/bsiaw:$tag"
+  # Aktualna lista sekretow z Key Vault: nowa wersja moze wymagac sekretu, ktorego nie bylo,
+  # gdy maszyna powstawala (np. PASSWORD_PEPPER). Base64, zeby nic nie zepsulo cytowania.
+  secrets_map=$(tf output -raw app_secrets_map | base64 -w0)
   log "Restart maszyn po kolei z obrazem $image"
   for vm in $(az vm list -g "$RG" --query "[?virtualMachineScaleSet && ends_with(virtualMachineScaleSet.id, '/$vmss')].name" -o tsv); do
     echo "== $vm"
+    # Do 10 minut na start: swiezo nadane uprawnienie do nowego sekretu w Key Vault
+    # moze sie rozchodzic kilka minut, a systemd ponawia start co 15 s (Restart=always).
+    # Sukces dopiero, gdy odpowiada kontener z NOWYM obrazem (nie stary przed zatrzymaniem).
     out=$(az vm run-command invoke -g "$RG" -n "$vm" --command-id RunShellScript \
-      --scripts "sed -i 's#^IMAGE=.*#IMAGE=$image#' /etc/bsiaw/deploy.env && systemctl restart bsiaw && sleep 20 && curl -sf http://127.0.0.1:8000/health" \
+      --scripts "echo $secrets_map | base64 -d > /etc/bsiaw/secrets.map && sed -i 's#^IMAGE=.*#IMAGE=$image#' /etc/bsiaw/deploy.env && systemctl restart --no-block bsiaw && for i in \$(seq 1 60); do sleep 10; [ \"\$(docker inspect -f '{{.Config.Image}}' bsiaw 2>/dev/null)\" = '$image' ] && curl -sf http://127.0.0.1:8000/health && exit 0; done; journalctl -u bsiaw -n 15 --no-pager; exit 1" \
       --query "value[0].message" -o tsv)
     echo "$out"
     grep -q '"status":"ok"' <<<"$out" || die "maszyna $vm nie odpowiada po restarcie; przerywam, pozostale maszyny dzialaja na starej wersji"

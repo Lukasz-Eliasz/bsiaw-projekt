@@ -56,6 +56,7 @@ resource "azurerm_container_group" "migrate" {
       APP_DB_PASSWORD = random_password.db_app.result
       SECRET_KEY      = random_id.secret_key.hex
       TWO_FACTOR_KEY  = local.app_secret_values["app-two-factor-key"]
+      PASSWORD_PEPPER = local.app_secret_values["app-password-pepper"]
     }
   }
 

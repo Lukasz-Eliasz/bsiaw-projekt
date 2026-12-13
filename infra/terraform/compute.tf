@@ -80,6 +80,7 @@ locals {
     {
       SECRET_KEY                            = "app-secret-key"
       TWO_FACTOR_KEY                        = "app-two-factor-key"
+      PASSWORD_PEPPER                       = "app-password-pepper"
       DB_PASSWORD                           = "db-app-password"
       APPLICATIONINSIGHTS_CONNECTION_STRING = "appinsights-connection"
     },

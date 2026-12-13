@@ -29,6 +29,7 @@ services:
     environment:
       SECRET_KEY: ${SECRET_KEY}
       TWO_FACTOR_KEY: ${TWO_FACTOR_KEY}
+      PASSWORD_PEPPER: ${PASSWORD_PEPPER}
       DB_NAME: ${POSTGRES_DB}
       DB_USER: ${POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
@@ -45,6 +46,7 @@ services:
     environment:
       SECRET_KEY: ${SECRET_KEY}
       TWO_FACTOR_KEY: ${TWO_FACTOR_KEY}
+      PASSWORD_PEPPER: ${PASSWORD_PEPPER}
       DB_NAME: ${POSTGRES_DB}
       DB_USER: ${APP_DB_USER}
       DB_PASSWORD: ${APP_DB_PASSWORD}
