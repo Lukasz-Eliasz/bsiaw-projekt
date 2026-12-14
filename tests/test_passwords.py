@@ -60,6 +60,26 @@ def test_haslo_z_danymi_uzytkownika_odrzucone(password, email, username):
     assert password_problem(password, email=email, username=username) == CONTAINS_PERSONAL
 
 
+@pytest.mark.parametrize("length", [72, 73, 100, 128])
+def test_dlugie_hasla_bez_bledu(length):
+    # zxcvbn odrzuca wyjatkiem teksty dluzsze niz 72 znaki; dopuszczamy do 128.
+    strong = ("Zielona-herbata-z-imbirem-i-miodem-" * 4)[:length]
+    assert password_problem(strong) is None
+
+
+def test_wzorzec_zap_format_string_bez_bledu():
+    # Payload z reguly ZAP 30002, ktory w CI wywolal blad 500 na /register.
+    payload = ("ZAP" + "%n%s" * 30)[:128]
+    assert password_problem(payload) in (None, TOO_WEAK)
+
+
+def test_rejestracja_z_haslem_128_znakow(app, client):
+    password = ("Zielona-herbata-z-imbirem-i-miodem-" * 4)[:128]
+    response = register(client, password=password)
+    assert response.status_code == 302
+    assert first_user(app) is not None
+
+
 def test_rejestracja_ze_slabym_haslem(app, client):
     response = register(client, password="password1234")
     assert response.status_code == 400

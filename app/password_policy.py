@@ -19,9 +19,10 @@ import re
 from zxcvbn import zxcvbn
 
 MIN_SCORE = 4
-# zxcvbn analizuje tylko poczatek hasla: dluzsze hasla i tak sa mocne, a czas
-# analizy rosnie z dlugoscia (ochrona przed spowalnianiem serwera).
-_ANALYZED_CHARS = 100
+# zxcvbn analizuje tylko poczatek hasla: biblioteka odrzuca wyjatkiem dluzsze teksty
+# (max_length=72, ochrona przed spowalnianiem serwera), a my dopuszczamy hasla do
+# 128 znakow (PASSWORD_MAX). Dluzszy tekst dalby blad 500 - wykryl to skan ZAP w CI.
+_ANALYZED_CHARS = 72
 # Slowa zwiazane z serwisem, ktorych nie powinno byc w hasle.
 _SITE_WORDS = ("forum", "gastronomiczne", "forumgastronomiczne", "przepis", "przepisy", "kuchnia", "haslo", "hasło")
 
