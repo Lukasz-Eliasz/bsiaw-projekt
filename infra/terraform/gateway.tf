@@ -4,7 +4,7 @@
 #   nie ma przekierowania HTTP -> HTTPS),
 # - TLS 1.2+ z certyfikatem z Key Vault,
 # - WAF w trybie Prevention: Microsoft Default Rule Set 2.1 (OWASP) + boty
-#   + limit prob logowania,
+#   + limit prob logowania i ogolny limit zadan z jednego IP,
 # - przekazuje ruch do wewnetrznego Load Balancera L4.
 
 resource "azurerm_web_application_firewall_policy" "main" {
@@ -74,7 +74,29 @@ resource "azurerm_web_application_firewall_policy" "main" {
       }
       operator     = "BeginsWith"
       transforms   = ["Lowercase"]
-      match_values = ["/login", "/register", "/forgot-password", "/reset-password"]
+      match_values = ["/login", "/register", "/forgot-password", "/reset-password", "/account/password"]
+    }
+  }
+
+  # Ogolny limit zadan z jednego adresu IP (wszystkie adresy, wszystkie metody):
+  # ogranicza zalewanie aplikacji zadaniami (DoS w warstwie 7), skanowanie i scraping.
+  # Zwykle korzystanie to kilka-kilkanascie zadan na minute (strona + CSS + JS),
+  # wiec 300/min zostawia duzy zapas, takze dla kilku osob za jednym NAT-em (np. sala).
+  custom_rules {
+    name                 = "LimitAllRequests"
+    priority             = 20
+    rule_type            = "RateLimitRule"
+    action               = "Block"
+    rate_limit_duration  = "OneMin"
+    rate_limit_threshold = 300
+    group_rate_limit_by  = "ClientAddr"
+
+    match_conditions {
+      match_variables {
+        variable_name = "RequestUri"
+      }
+      operator     = "BeginsWith"
+      match_values = ["/"]
     }
   }
 }
@@ -87,7 +109,10 @@ resource "azurerm_public_ip" "appgw" {
   allocation_method   = "Static"
   sku                 = "Standard"
   domain_name_label   = local.dns_label
-  tags                = local.tags
+  # Anti-DDoS (zmienna ddos_ip_protection): Enabled = platna DDoS IP Protection na tym
+  # adresie; VirtualNetworkInherited = domyslna, darmowa ochrona infrastruktury Azure.
+  ddos_protection_mode = var.ddos_ip_protection ? "Enabled" : "VirtualNetworkInherited"
+  tags                 = local.tags
 }
 
 locals {
@@ -102,6 +127,10 @@ locals {
     probe           = "health"
     rewrites        = "headers"
   }
+
+  # Polityka HSTS (RFC 6797) wysylana przez brame. Wymagania listy preload przegladarek:
+  # max-age co najmniej rok, includeSubDomains, preload.
+  hsts_header = "max-age=31536000; includeSubDomains; preload"
 }
 
 resource "azurerm_application_gateway" "main" {
@@ -217,6 +246,19 @@ resource "azurerm_application_gateway" "main" {
       response_header_configuration {
         header_name  = "Server"
         header_value = ""
+      }
+    }
+
+    # HSTS ustawia tez aplikacja (app/security_headers.py), ale tylko gdy rozpozna HTTPS.
+    # Brama konczy TLS, wiec dokleja naglowek do kazdej odpowiedzi z aplikacji niezaleznie
+    # od tego. Wartosc taka sama jak w aplikacji (rok, subdomeny, zgoda na liste preload).
+    rewrite_rule {
+      name          = "hsts"
+      rule_sequence = 120
+
+      response_header_configuration {
+        header_name  = "Strict-Transport-Security"
+        header_value = local.hsts_header
       }
     }
   }

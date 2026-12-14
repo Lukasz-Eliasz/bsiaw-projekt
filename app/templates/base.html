@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Strona główna{% endblock %} - Forum gastronomiczne</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% block scripts %}{% endblock %}
 </head>
 <body>
     <header class="site-header">
@@ -24,6 +25,9 @@
             {% if current_user.is_authenticated %}
                 <a href="{{ url_for('forum.recipe_list') }}"{% if on_forum %} class="active" aria-current="page"{% endif %}>Przepisy</a>
                 <a href="{{ url_for('main.dashboard') }}"{% if on_account %} class="active" aria-current="page"{% endif %}>Konto</a>
+                {% if current_user.has_role("admin") %}
+                    <a href="{{ url_for('admin.users') }}"{% if endpoint.startswith("admin.") %} class="active" aria-current="page"{% endif %}>Administracja</a>
+                {% endif %}
                 <form method="post" action="{{ url_for('auth.logout') }}">
                     {{ logout_form.hidden_tag() }}
                     <button type="submit" class="link">Wyloguj się</button>

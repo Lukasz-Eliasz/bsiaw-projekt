@@ -80,6 +80,14 @@ resource "random_bytes" "two_factor_key" {
   length = 32
 }
 
+# Pieprz hasel (app/security.py): klucz HMAC przed Argon2id. Nie moze sie zmienic
+# ani zniknac, bo konta z pieprzem nie dalyby sie zalogowac (zostaje reset hasla);
+# ze stanu Terraform nie jest usuwany (srodowisko.sh blokuje plan usuwajacy sekrety).
+resource "random_password" "password_pepper" {
+  length  = 64
+  special = false
+}
+
 resource "random_password" "db_admin" {
   length  = 32
   special = false
@@ -94,13 +102,14 @@ locals {
   smtp_enabled = nonsensitive(var.smtp_password != "")
 
   app_secret_names = concat(
-    ["app-secret-key", "app-two-factor-key", "db-app-password", "appinsights-connection"],
+    ["app-secret-key", "app-two-factor-key", "app-password-pepper", "db-app-password", "appinsights-connection"],
     local.smtp_enabled ? ["smtp-password"] : []
   )
 
   app_secret_values = {
     "app-secret-key"         = random_id.secret_key.hex
     "app-two-factor-key"     = replace(replace(random_bytes.two_factor_key.base64, "+", "-"), "/", "_")
+    "app-password-pepper"    = random_password.password_pepper.result
     "db-app-password"        = random_password.db_app.result
     "appinsights-connection" = azurerm_application_insights.main.connection_string
     "smtp-password"          = var.smtp_password

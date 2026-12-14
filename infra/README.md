@@ -73,7 +73,7 @@ z danymi i kopiami, Key Vault, ACR i logi. Tak wyłączamy środowisko po zajęc
 | 2. Autoskalowanie | Scale Out/In: 2–3 maszyny wg CPU; Scale Up/Down: zmiana `vm_size` |
 | 3. CDN | Niedostępny w subskrypcji studenckiej (Front Door, Azure CDN); pliki statyczne z nagłówkiem cache |
 | 4. Szyfrowanie at rest | Baza i backupy: AES-256 (klucze Azure); dyski: szyfrowanie platformy, opcjonalnie `encryption_at_host` |
-| 5. WAF, Anti-DDoS | WAF na Application Gateway; DDoS: podstawowa ochrona infrastruktury Azure (plany płatne poza budżetem) |
+| 5. WAF, Anti-DDoS | WAF na Application Gateway (OWASP DRS 2.1, boty, limit 20 POST/min na formularze logowania i haseł, ogólny limit 300 żądań/min z jednego IP); DDoS: domyślnie podstawowa ochrona infrastruktury Azure, opcjonalnie Azure DDoS IP Protection na adresie bramy (`ddos_ip_protection = true`, ok. 0,27 USD/h, tylko przy włączonym środowisku) |
 | 6. Repozytorium obrazów | Azure Container Registry, logowanie tylko tożsamością (bez konta admina) |
 | 7. Alerty | Nieudane logowania, niedziałająca instancja, błędy 5xx, CPU, dysk bazy, budżet |
 
@@ -223,6 +223,17 @@ stanu do Azure (kopię odkłada w katalogu domowym) i dopisuje `admin_object_id`
 | Secret | `TFVARS` | cała zawartość `infra/terraform/terraform.tfvars` |
 
 Po każdej zmianie `terraform.tfvars` zaktualizuj też sekret `TFVARS`.
+
+**Włączenie Azure DDoS IP Protection** (płatna, ok. 0,27 USD za godzinę istnienia adresu
+bramy, czyli tylko przy włączonym środowisku): dopisz do `terraform.tfvars`
+`ddos_ip_protection = true` i zaktualizuj sekret:
+
+```bash
+gh secret set TFVARS -R Lukasz-Eliasz/bsiaw-projekt < infra/terraform/terraform.tfvars
+```
+
+Ochrona obejmie adres przy najbliższym `wlacz` albo `wdroz`. Stan pokazuje
+`srodowisko.sh status` (wiersz „Anti-DDoS”). Wyłączenie: `ddos_ip_protection = false`.
 
 **Inne osoby pracujące lokalnie** potrzebują roli do kontenera ze stanem
 (`Storage Blob Data Contributor`) i do grupy projektu; najprościej korzystają

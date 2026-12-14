@@ -5,6 +5,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
 from . import audit
+from .permissions import can_delete, can_edit, deny
 from .extensions import db
 from .forms import RECIPE_CATEGORIES, CommentForm, DeleteActionForm, RecipeForm
 from .models import Recipe, RecipeComment
@@ -24,7 +25,13 @@ def _ensure_utc(dt: datetime) -> datetime:
     return dt
 
 
-def _is_rate_limited(user_id: int) -> bool:
+def _log_moderation(event: str, content, **fields) -> None:
+    """Usuniecie cudzej tresci przez moderatora zawsze zostawia slad w dzienniku."""
+    if content.user_id != current_user.id:
+        audit.warning(event, user_id=current_user.id, role=current_user.role, author_id=content.user_id, **fields)
+
+
+def is_rate_limited(user_id: int) -> bool:
     """Sprawdza w bazie, czy uzytkownik przekroczyl limit publikacji w oknie czasowym."""
     max_posts = current_app.config.get("FORUM_RATE_LIMIT_MAX", 5)
     window_seconds = current_app.config.get("FORUM_RATE_LIMIT_WINDOW", 60)
@@ -66,7 +73,7 @@ def recipe_list():
     selected_category = request.args.get("category", "").strip()
 
     if form.validate_on_submit():
-        if _is_rate_limited(current_user.id):
+        if is_rate_limited(current_user.id):
             flash(
                 "Zbyt wiele wpisów w krótkim czasie. Odczekaj chwilę przed dodaniem kolejnego przepisu.",
                 "error",
@@ -134,12 +141,12 @@ def recipe_detail(recipe_id: int):
     delete_form = DeleteActionForm()
 
     if form.validate_on_submit():
-        if _is_rate_limited(current_user.id):
+        if is_rate_limited(current_user.id):
             flash(
                 "Zbyt wiele komentarzy w krótkim czasie. Odczekaj chwilę przed wysłaniem kolejnego.",
                 "error",
             )
-            comments = _fetch_comments(recipe.id)
+            comments = fetch_comments(recipe.id)
             return (
                 render_template(
                     "forum_detail.html",
@@ -151,31 +158,14 @@ def recipe_detail(recipe_id: int):
                 429,
             )
 
-        parent_id = None
-        if form.parent_id.data:
-            parent_comment = db.session.get(RecipeComment, int(form.parent_id.data))
-            # Blokujemy podpinanie komentarzy pod inny przepis oraz wielopoziomowe zagniezdzenia
-            if (
-                parent_comment is None
-                or parent_comment.recipe_id != recipe.id
-                or parent_comment.parent_id is not None
-            ):
-                abort(400)
-            parent_id = parent_comment.id
-
-        comment = RecipeComment(
-            recipe_id=recipe.id,
-            user_id=current_user.id,
-            parent_id=parent_id,
-            content=form.content.data,
-            created_at=_now_utc(),
-        )
-        db.session.add(comment)
-        db.session.commit()
+        try:
+            create_comment(recipe, form.content.data, int(form.parent_id.data) if form.parent_id.data else None)
+        except InvalidParent:
+            abort(400)
         flash("Komentarz został dodany.", "success")
         return redirect(url_for("forum.recipe_detail", recipe_id=recipe.id))
 
-    comments = _fetch_comments(recipe.id)
+    comments = fetch_comments(recipe.id)
     status_code = 400 if request.method == "POST" else 200
     return (
         render_template(
@@ -189,7 +179,38 @@ def recipe_detail(recipe_id: int):
     )
 
 
-def _fetch_comments(recipe_id: int) -> list[RecipeComment]:
+class InvalidParent(ValueError):
+    """Komentarz nadrzedny nie istnieje, jest pod innym przepisem albo sam jest odpowiedzia."""
+
+
+def create_comment(recipe: Recipe, content: str, parent_id: int | None) -> RecipeComment:
+    """Dodaje komentarz zalogowanego uzytkownika. Wspolne dla formularza i API (app/api.py).
+
+    Tresc musi byc juz zwalidowana i oczyszczona (sanitize_text).
+    """
+    if parent_id is not None:
+        parent_comment = db.session.get(RecipeComment, parent_id)
+        # Blokujemy podpinanie komentarzy pod inny przepis oraz wielopoziomowe zagniezdzenia
+        if (
+            parent_comment is None
+            or parent_comment.recipe_id != recipe.id
+            or parent_comment.parent_id is not None
+        ):
+            raise InvalidParent()
+
+    comment = RecipeComment(
+        recipe_id=recipe.id,
+        user_id=current_user.id,
+        parent_id=parent_id,
+        content=content,
+        created_at=_now_utc(),
+    )
+    db.session.add(comment)
+    db.session.commit()
+    return comment
+
+
+def fetch_comments(recipe_id: int) -> list[RecipeComment]:
     stmt = (
         select(RecipeComment)
         .where(RecipeComment.recipe_id == recipe_id)
@@ -204,8 +225,8 @@ def edit_recipe(recipe_id: int):
     recipe = db.session.get(Recipe, recipe_id)
     if recipe is None:
         abort(404)
-    if recipe.user_id != current_user.id:
-        abort(403)
+    if not can_edit(current_user, recipe):
+        deny("not_author", recipe_id=recipe.id)
 
     form = RecipeForm(obj=recipe)
     if form.validate_on_submit():
@@ -227,8 +248,8 @@ def delete_recipe(recipe_id: int):
     recipe = db.session.get(Recipe, recipe_id)
     if recipe is None:
         abort(404)
-    if recipe.user_id != current_user.id:
-        abort(403)
+    if not can_delete(current_user, recipe):
+        deny("not_author_or_moderator", recipe_id=recipe.id)
 
     form = DeleteActionForm()
     if request.method == "GET":
@@ -248,6 +269,7 @@ def delete_recipe(recipe_id: int):
     if not form.validate_on_submit():
         abort(400)
 
+    _log_moderation("recipe_deleted_by_moderator", recipe, recipe_id=recipe.id)
     db.session.delete(recipe)
     db.session.commit()
     flash("Przepis został usunięty.", "info")
@@ -260,8 +282,8 @@ def edit_comment(comment_id: int):
     comment = db.session.get(RecipeComment, comment_id)
     if comment is None:
         abort(404)
-    if comment.user_id != current_user.id:
-        abort(403)
+    if not can_edit(current_user, comment):
+        deny("not_author", comment_id=comment.id)
 
     form = CommentForm(obj=comment)
     if form.validate_on_submit():
@@ -281,8 +303,8 @@ def delete_comment(comment_id: int):
     comment = db.session.get(RecipeComment, comment_id)
     if comment is None:
         abort(404)
-    if comment.user_id != current_user.id:
-        abort(403)
+    if not can_delete(current_user, comment):
+        deny("not_author_or_moderator", comment_id=comment.id)
 
     form = DeleteActionForm()
     if request.method == "GET":
@@ -302,6 +324,7 @@ def delete_comment(comment_id: int):
         abort(400)
 
     recipe_id = comment.recipe_id
+    _log_moderation("comment_deleted_by_moderator", comment, comment_id=comment.id, recipe_id=recipe_id)
     db.session.delete(comment)
     db.session.commit()
     flash("Komentarz został usunięty.", "info")

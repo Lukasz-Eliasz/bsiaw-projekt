@@ -28,10 +28,25 @@ def fd_app():
 
 # --- Naglowki bezpieczenstwa ---------------------------------------------
 
+def test_csp_domyslnie_nic_i_jawne_zrodla(client):
+    directives = dict(
+        part.strip().split(" ", 1) for part in client.get("/").headers["Content-Security-Policy"].split(";")
+    )
+    assert directives["default-src"] == "'none'"
+    for name in ("script-src", "style-src", "img-src", "font-src", "connect-src", "form-action", "base-uri"):
+        assert directives[name] == "'self'", name
+    for name in ("frame-src", "object-src", "frame-ancestors"):
+        assert directives[name] == "'none'", name
+    # Zadnych wyjatkow oslabiajacych ochrone przed XSS.
+    assert "unsafe" not in client.get("/").headers["Content-Security-Policy"]
+
+
 def test_naglowki_bezpieczenstwa(client):
     response = client.get("/")
     csp = response.headers["Content-Security-Policy"]
-    assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
+    assert "default-src 'none'" in csp and "frame-ancestors 'none'" in csp
+    assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert response.headers["Cross-Origin-Embedder-Policy"] == "require-corp"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["Referrer-Policy"] == "same-origin"
@@ -41,7 +56,30 @@ def test_naglowki_bezpieczenstwa(client):
 def test_hsts_tylko_przez_https(client):
     assert "Strict-Transport-Security" not in client.get("/").headers
     secure = client.get("/", base_url="https://localhost")
-    assert secure.headers["Strict-Transport-Security"] == "max-age=31536000"
+    assert secure.headers["Strict-Transport-Security"] == "max-age=31536000; includeSubDomains; preload"
+
+
+def test_hsts_za_proxy_z_x_forwarded_proto(client):
+    # Na produkcji TLS konczy sie na Application Gateway; aplikacja rozpoznaje HTTPS
+    # po naglowku X-Forwarded-Proto (ProxyFix), wiec tez wysyla HSTS.
+    response = client.get("/", headers={"X-Forwarded-Proto": "https"})
+    assert "preload" in response.headers["Strict-Transport-Security"]
+
+
+@pytest.mark.parametrize(
+    "seconds, subdomains, preload, expected",
+    [
+        (0, True, True, None),                                      # HSTS wylaczone
+        (31536000, False, True, "max-age=31536000"),                # preload wymaga includeSubDomains
+        (86400, True, True, "max-age=86400; includeSubDomains"),    # preload wymaga co najmniej roku
+        (31536000, True, False, "max-age=31536000; includeSubDomains"),
+        (63072000, True, True, "max-age=63072000; includeSubDomains; preload"),
+    ],
+)
+def test_wartosc_naglowka_hsts(seconds, subdomains, preload, expected):
+    from app.security_headers import hsts_header_value
+
+    assert hsts_header_value(seconds, subdomains, preload) == expected
 
 
 def test_pliki_statyczne_w_cache(client):
@@ -162,7 +200,7 @@ def test_tls_do_bazy_ze_zmiennych(monkeypatch):
     from app import config
 
     for name, value in {
-        "SECRET_KEY": "x", "TWO_FACTOR_KEY": "x", "DB_USER": "u", "DB_PASSWORD": "p",
+        "SECRET_KEY": "x", "TWO_FACTOR_KEY": "x", "PASSWORD_PEPPER": "p" * 32, "DB_USER": "u", "DB_PASSWORD": "p",
         "DB_NAME": "bsiaw", "DB_SSLMODE": "verify-full", "DB_SSLROOTCERT": "system",
     }.items():
         monkeypatch.setenv(name, value)
@@ -175,7 +213,7 @@ def test_bez_zmiennych_tls_domyslne_polaczenie(monkeypatch):
 
     for name in ("DB_SSLMODE", "DB_SSLROOTCERT"):
         monkeypatch.delenv(name, raising=False)
-    for name, value in {"SECRET_KEY": "x", "TWO_FACTOR_KEY": "x", "DB_USER": "u", "DB_PASSWORD": "p", "DB_NAME": "b"}.items():
+    for name, value in {"SECRET_KEY": "x", "TWO_FACTOR_KEY": "x", "PASSWORD_PEPPER": "p" * 32, "DB_USER": "u", "DB_PASSWORD": "p", "DB_NAME": "b"}.items():
         monkeypatch.setenv(name, value)
     assert config.from_environment()["SQLALCHEMY_DATABASE_URI"].query == {}
 

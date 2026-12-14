@@ -14,7 +14,8 @@ def test_rejestracja_tworzy_konto(app, client):
 def test_haslo_zapisane_jako_hash_argon2id(app, client):
     register(client)
     user = first_user(app)
-    assert user.password_hash.startswith("$argon2id$")
+    # Argon2id z pieprzem w wersji 1 (app/security.py).
+    assert user.password_hash.startswith("$pepper-v1$argon2id$")
     assert PASSWORD not in user.password_hash
 
 
@@ -87,7 +88,40 @@ def test_atrybuty_ciasteczka_sesji():
         cookie = login(client).headers["Set-Cookie"]
         assert "HttpOnly" in cookie
         assert "Secure" in cookie
-        assert "SameSite=Lax" in cookie
+        assert "SameSite=Strict" in cookie
+
+
+# Naglowki, ktore przegladarka wysyla przy kliknieciu linku na obcej stronie.
+CROSS_SITE_LINK = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+
+
+def test_wejscie_z_obcej_strony_przeladowuje_adres_bez_zmiany_sesji(client):
+    response = client.get("/forum/", headers=CROSS_SITE_LINK)
+    assert response.status_code == 200
+    assert '<meta http-equiv="refresh" content="0">' in response.get_data(as_text=True)
+    # Odpowiedz nie moze ustawic nowego ciasteczka, bo nadpisalaby sesje zalogowanego uzytkownika.
+    assert "Set-Cookie" not in response.headers
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "Content-Security-Policy" in response.headers
+
+
+def test_przeladowanie_z_naszej_strony_dziala_normalnie(client):
+    # Meta refresh wychodzi z naszej strony: zwykla obsluga, bez petli.
+    headers = dict(CROSS_SITE_LINK, **{"Sec-Fetch-Site": "same-origin"})
+    response = client.get("/forum/", headers=headers)
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
+
+
+def test_wpisany_adres_i_health_bez_przeladowania(client):
+    # Sec-Fetch-Site: none = adres wpisany recznie lub zakladka; ciasteczko Strict jest wysylane.
+    assert client.get("/forum/", headers=dict(CROSS_SITE_LINK, **{"Sec-Fetch-Site": "none"})).status_code == 302
+    assert client.get("/health", headers=CROSS_SITE_LINK).is_json
+
+
+def test_post_z_obcej_strony_nie_jest_przeladowywany(client):
+    response = client.post("/login", headers=CROSS_SITE_LINK, data={})
+    assert "http-equiv" not in response.get_data(as_text=True)
 
 
 def test_formularz_bez_tokenu_csrf_odrzucony(csrf_app):

@@ -90,9 +90,16 @@ def login():
         user = db.session.scalar(select(User).where(User.email == email))
 
         if verify_password(user.password_hash if user else None, form.password.data):
+            if user.is_blocked:
+                # Komunikat dopiero po poprawnym hasle, wiec nie zdradza, ze konto istnieje.
+                audit.warning("login_blocked_account", user_id=user.id)
+                flash("To konto zostało zablokowane przez administratora.", "error")
+                return render_template("login.html", form=form), 403
             if needs_rehash(user.password_hash):
+                # Np. konto sprzed wprowadzenia pieprzu: haslo znamy tylko teraz, przy logowaniu.
                 user.password_hash = hash_password(form.password.data)
                 db.session.commit()
+                audit.security_event("password_hash_upgraded", user_id=user.id)
 
             next_url = _safe_next(request.args.get("next"))
             if user.two_factor_enabled:
@@ -127,7 +134,7 @@ def _pending_two_factor_user() -> User | None:
         return None
     user_id, version = (int(part) for part in pending.split(":"))
     user = db.session.get(User, user_id)
-    if user is None or user.session_version != version or not user.two_factor_enabled:
+    if user is None or user.session_version != version or not user.two_factor_enabled or user.is_blocked:
         return None
     return user
 
@@ -206,6 +213,7 @@ def reset_password(token: str):
     # nie moze dawac przejecia konta.
     needs_code = user.two_factor_enabled
     form = ResetPasswordTwoFactorForm() if needs_code else ResetPasswordForm()
+    form.policy_email, form.policy_username = user.email, user.username
     if form.validate_on_submit():
         if needs_code:
             if two_factor.is_locked(user):

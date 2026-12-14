@@ -1,4 +1,4 @@
-from flask import render_template
+from flask import jsonify, render_template, request
 from flask_wtf.csrf import CSRFError
 from werkzeug.exceptions import HTTPException
 
@@ -18,6 +18,16 @@ _MESSAGES = {
 
 def _user_id():
     return current_user.id if current_user and current_user.is_authenticated else None
+
+
+def _api_request() -> bool:
+    return request.path.startswith("/api/")
+
+
+def _json_error(status: int, message: str):
+    response = jsonify(error={"code": f"http_{status}", "message": message})
+    response.status_code = status
+    return response
 
 
 def register_error_handlers(app):
@@ -40,6 +50,8 @@ def register_error_handlers(app):
         title, message = _MESSAGES.get(
             error.code, ("Coś poszło nie tak", "Nie udało się obsłużyć tego żądania.")
         )
+        if _api_request():
+            return _json_error(error.code, message)
         return render_template("error.html", title=title, message=message), error.code
 
     @app.errorhandler(Exception)
@@ -47,6 +59,8 @@ def register_error_handlers(app):
         # Uzytkownik widzi ogolny komunikat; pelny blad jest tylko w logach serwera.
         db.session.rollback()
         app.logger.exception("Nieobsluzony blad")
+        if _api_request():
+            return _json_error(500, "Wystąpił nieoczekiwany błąd. Spróbuj ponownie za chwilę.")
         return (
             render_template(
                 "error.html",

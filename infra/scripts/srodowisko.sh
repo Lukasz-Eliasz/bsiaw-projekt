@@ -172,29 +172,55 @@ wait_healthy() {
 }
 
 check_site() {
-  local url host ip code
+  local url host ip code hsts
+  local -a resolve=()
   url=$(tf output -raw app_url)
   host=${url#https://}
   ip=$(tf output -raw app_public_ip 2>/dev/null || true)
   # Pytamy bezposrednio o adres bramy, zeby nie zalezec od pamieci podrecznej DNS.
   if [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
-    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 --resolve "$host:443:$ip" "$url/health" || true)
-  else
-    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url/health" || true)
+    resolve=(--resolve "$host:443:$ip")
   fi
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "${resolve[@]}" "$url/health" || true)
   echo "Strona $url: HTTP $code"
-  [ "$code" = 200 ]
+  [ "$code" = 200 ] || return 1
+  # HSTS na stronie glownej: brama i aplikacja musza wymuszac HTTPS (rok, subdomeny, preload).
+  hsts=$(curl -s -o /dev/null -D - --max-time 15 "${resolve[@]}" "$url/" \
+    | tr -d '\r' | grep -i '^strict-transport-security:' | cut -d' ' -f2- || true)
+  echo "Naglowek HSTS: ${hsts:-brak}"
+  if [[ $hsts != *max-age=31536000* || $hsts != *includeSubDomains* || $hsts != *preload* ]]; then
+    echo "Brak poprawnego naglowka Strict-Transport-Security" >&2
+    return 1
+  fi
+}
+
+# Ochrona anti-DDoS publicznego adresu bramy (zmienna Terraform ddos_ip_protection).
+ddos_state() {
+  local mode
+  mode=$(az network public-ip list -g "$RG" \
+    --query "[?starts_with(name, 'pip-appgw')].ddosSettings.protectionMode | [0]" -o tsv 2>/dev/null || true)
+  if [ "$mode" = Enabled ]; then
+    echo "DDoS IP Protection (platna, ok. 0,27 USD/h)"
+  else
+    echo "podstawowa ochrona infrastruktury Azure (bezplatna)"
+  fi
 }
 
 rolling_restart() {
-  local tag=$1 vmss image vm out
+  local tag=$1 vmss image vm out secrets_map
   vmss=$(tf output -raw vmss_name)
   image="$(tf output -raw acr_login_server)/bsiaw:$tag"
+  # Aktualna lista sekretow z Key Vault: nowa wersja moze wymagac sekretu, ktorego nie bylo,
+  # gdy maszyna powstawala (np. PASSWORD_PEPPER). Base64, zeby nic nie zepsulo cytowania.
+  secrets_map=$(tf output -raw app_secrets_map | base64 -w0)
   log "Restart maszyn po kolei z obrazem $image"
   for vm in $(az vm list -g "$RG" --query "[?virtualMachineScaleSet && ends_with(virtualMachineScaleSet.id, '/$vmss')].name" -o tsv); do
     echo "== $vm"
+    # Do 10 minut na start: swiezo nadane uprawnienie do nowego sekretu w Key Vault
+    # moze sie rozchodzic kilka minut, a systemd ponawia start co 15 s (Restart=always).
+    # Sukces dopiero, gdy odpowiada kontener z NOWYM obrazem (nie stary przed zatrzymaniem).
     out=$(az vm run-command invoke -g "$RG" -n "$vm" --command-id RunShellScript \
-      --scripts "sed -i 's#^IMAGE=.*#IMAGE=$image#' /etc/bsiaw/deploy.env && systemctl restart bsiaw && sleep 20 && curl -sf http://127.0.0.1:8000/health" \
+      --scripts "echo $secrets_map | base64 -d > /etc/bsiaw/secrets.map && sed -i 's#^IMAGE=.*#IMAGE=$image#' /etc/bsiaw/deploy.env && systemctl restart --no-block bsiaw && for i in \$(seq 1 60); do sleep 10; [ \"\$(docker inspect -f '{{.Config.Image}}' bsiaw 2>/dev/null)\" = '$image' ] && curl -sf http://127.0.0.1:8000/health && exit 0; done; journalctl -u bsiaw -n 15 --no-pager; exit 1" \
       --query "value[0].message" -o tsv)
     echo "$out"
     grep -q '"status":"ok"' <<<"$out" || die "maszyna $vm nie odpowiada po restarcie; przerywam, pozostale maszyny dzialaja na starej wersji"
@@ -224,7 +250,10 @@ case "$CMD" in
   status)
     if compute_running; then echo "Aplikacja: WLACZONA"; else echo "Aplikacja: wylaczona"; fi
     echo "Baza: $(db_state)"
-    if compute_running; then check_site || true; fi
+    if compute_running; then
+      echo "Anti-DDoS: $(ddos_state)"
+      check_site || true
+    fi
     ;;
 
   wlacz)
@@ -233,6 +262,7 @@ case "$CMD" in
     tf_apply -var app_running=true -var "app_image_tag=$TAG"
     wait_healthy
     check_site || die "strona nie odpowiada poprawnie"
+    echo "Anti-DDoS: $(ddos_state)"
     log "Srodowisko wlaczone. Pamietaj o wylaczeniu po pracy (ok. 0,6 USD za godzine)."
     ;;
 
